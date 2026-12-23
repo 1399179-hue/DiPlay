@@ -8,6 +8,7 @@ import com.shilapi.xcertplay.network.WirelessStartupFailure
 import com.shilapi.xcertplay.orchestration.CarPlayStatus
 import org.junit.After
 import org.junit.Assert.*
+import com.shilapi.xcertplay.airplay.AirPlaySessionListener
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,6 +38,8 @@ class WirelessStartupRecoveryTest {
     }
 
     @After fun cleanup() {
+        // A rebuild posts the next start once the old stack closes; it must not run in a later test.
+        ReflectionHelpers.getField<AtomicBoolean>(activity, "shuttingDown").set(true)
         ReflectionHelpers.getField<Handler>(activity, "mainHandler").removeCallbacksAndMessages(null)
         CarPlayBackgroundSession.clear()
     }

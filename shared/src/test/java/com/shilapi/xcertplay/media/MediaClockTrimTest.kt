@@ -266,4 +266,32 @@ class MediaClockTrimTest {
         assertEquals((48_000 * (1.0 - MediaClockTrim.MAX_TRIM)).toInt(), rate)
         assertEquals(-MediaClockTrim.MAX_TRIM, MediaClockTrim.learnedTrim, 1e-9)
     }
+
+    @Test fun aNonFiniteLearnedTrimIsCleanedForBothPhases() {
+        MediaClockTrim.learnedTrim = Double.NaN
+        val trim = MediaClockTrim(48_000, 14_400)
+        trim.sample(14_400, 0)
+        assertNull(trim.rateDue(0))
+        assertTrue(MediaClockTrim.learnedTrim.isFinite())
+    }
+
+    @Test fun anOutOfRangeIntegralCannotGiveTheMeasuringPhaseAnAbsurdRate() {
+        // This fork deliberately raised MAX_TRIM to 3 % for the Lynk 03 DAC, so follow the constant
+        // instead of upstream's 1.5 % numbers.
+        val upper = (48_000 * (1.0 + MediaClockTrim.MAX_TRIM)).toInt() + 1
+        val lower = (48_000 * (1.0 - MediaClockTrim.MAX_TRIM)).toInt() - 1
+        val high = MediaClockTrim(48_000, 14_400, integral = 100.0, measuresTarget = true).rateDue(0)
+        assertTrue("rate=$high", (high ?: Int.MAX_VALUE) <= upper)
+        val low = MediaClockTrim(48_000, 14_400, integral = -2.0, measuresTarget = true).rateDue(0)
+        assertTrue("rate=$low", (low ?: Int.MIN_VALUE) >= lower)
+    }
+
+    @Test fun aBackwardsClockCannotCorruptTheLevelIntoNaN() {
+        val trim = MediaClockTrim(48_000, 14_400)
+        trim.sample(14_400, 0L)
+        val backwards = -4_000_000_000_000L
+        trim.sample(14_400, backwards)
+        trim.rateDue(backwards)
+        assertEquals(48_000, trim.rate)
+    }
 }

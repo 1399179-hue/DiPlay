@@ -44,6 +44,7 @@ class SettingsLayoutPolicyTest {
         assertEquals(176, SettingsLayoutPolicy.railWidthDp(1f))
         assertEquals(228, SettingsLayoutPolicy.railWidthDp(1.3f))
         assertEquals(264, SettingsLayoutPolicy.railWidthDp(2f))
+        assertEquals(SettingsLayoutPolicy.RAIL_WIDTH_DP, SettingsLayoutPolicy.railWidthDp(Float.NaN))
     }
 
     @Test fun everySettingsSectionHasExactlyOneDestination() {
