@@ -6,10 +6,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 
 /**
- * Capability-based detection for devices whose primary interaction model is a TV remote/D-pad.
- *
- * No manufacturer/model checks are used. Android TV feature flags and UI mode are preferred,
- * with a no-touchscreen fallback for other non-touch head-unit style devices.
+ * Disabled TV/D-pad override for Lynk & Co 03 (CS11_A4) 15.4" touch cockpit.
  */
 internal object AndroidTvInputMode {
     fun isTelevision(context: Context): Boolean {
@@ -24,9 +21,5 @@ internal object AndroidTvInputMode {
             Configuration.UI_MODE_TYPE_TELEVISION
     }
 
-    fun shouldUseKnobAsPrimaryInput(context: Context): Boolean {
-        if (isTelevision(context)) return true
-
-        return context.resources.configuration.touchscreen == Configuration.TOUCHSCREEN_NOTOUCH
-    }
+    fun shouldUseKnobAsPrimaryInput(context: Context): Boolean = false
 }
