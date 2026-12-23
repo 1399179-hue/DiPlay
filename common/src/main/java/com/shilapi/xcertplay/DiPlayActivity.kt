@@ -1517,38 +1517,6 @@ class DiPlayActivity : ComponentActivity(), AppAppearanceOwner {
         else keyboard.hideSoftInputFromWindow(view.windowToken, 0)
     }
 
-    private fun advancedSettings(content: LinearLayout) {
-        settingsPageTitle(content, getString(R.string.settings_advanced), getString(R.string.settings_advanced_subtitle))
-        val caution = card().apply {
-            addView(label(getString(R.string.settings_advanced_caution_title), 18, WARNING, true))
-            addView(label(getString(R.string.settings_advanced_caution_description), 14, MUTED).apply {
-                setPadding(0, dp(6), 0, 0)
-            })
-        }
-        content.addView(caution, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(SETTINGS_BLOCK_GAP_DP) })
-        renderSections(content, SettingsInformationArchitecture.sectionsByCategory.getValue(SettingsCategory.ADVANCED))
-        advancedVehicleDataSettings(content)
-    }
-
-    private fun advancedVehicleDataSettings(content: LinearLayout) {
-        section(content, getString(R.string.settings_vehicle), R.drawable.ic_dp_dashboard) { card ->
-            card.addView(button(getString(if (bydVehicleAdvancedExpanded)
-                R.string.hide_advanced_vehicle_data else R.string.advanced_vehicle_data), false) {
-                bydVehicleAdvancedExpanded = !bydVehicleAdvancedExpanded
-                render()
-            }, matchButton(0, 56))
-            if (bydVehicleAdvancedExpanded) {
-                toggle(card, getString(R.string.bridge_motion_to_iphone), getString(R.string.bridge_motion_to_iphone_hint),
-                    BridgeVehicleSpeedSource.enabled(this)) {
-                    BridgeVehicleSpeedSource.setEnabled(this, it)
-                    markReconnectNeeded()
-                }
-                advancedVehicleData(card)
-                clusterSongSwitch(card)
-            }
-        }
-    }
-
     private fun renderSections(
         content: LinearLayout,
         sections: Set<SettingsSection>,
