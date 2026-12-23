@@ -200,6 +200,11 @@ class CarPlayHostActivity : ComponentActivity() {
             vehicleSpeedEnabled = locationReportingEnabled && (BridgeVehicleSpeedSource.enabled(this) ||
                 com.shilapi.xcertplay.hud.BydOutputSettings.wheelSpeedToIphoneActive(this) ||
                 EcarxWheelSpeed.present()),
+            locationPositionOmitted = locationReportingEnabled &&
+                !AndroidCarPlayLocationProvider.hasGpsProvider(this) &&
+                !BridgeVehicleSpeedSource.enabled(this) &&
+                !com.shilapi.xcertplay.hud.BydOutputSettings.wheelSpeedToIphoneActive(this) &&
+                EcarxWheelSpeed.present(),
         ),
         label = "LYNK&CO",
         hostName = "diplay-" + DiPlayBootstrap.deviceId(airPlayIdentity).replace(":", "").lowercase(),
@@ -5125,6 +5130,7 @@ class CarPlayHostActivity : ComponentActivity() {
             size
         }
         val airPlayConfig = createAirPlayConfig(effectiveSize)
+        val hasGpsProvider = AndroidCarPlayLocationProvider.hasGpsProvider(this)
         val locationProvider: Iap2LocationProvider? =
             when {
                 !config.locationReportingEnabled -> null
@@ -5132,19 +5138,23 @@ class CarPlayHostActivity : ComponentActivity() {
                     VehicleSpeedLocationProvider(
                         AndroidCarPlayLocationProvider(this, precise = true),
                         BridgeVehicleSpeedSource(applicationContext),
+                        log = ::appendLog,
                     )
                 config.identification.vehicleSpeedEnabled &&
                     com.shilapi.xcertplay.hud.BydOutputSettings.wheelSpeedToIphoneActive(this) ->
                     VehicleSpeedLocationProvider(
                         AndroidCarPlayLocationProvider(this, precise = true),
                         com.shilapi.xcertplay.hud.BydNavigationOutputs.wheelSpeed(applicationContext),
+                        log = ::appendLog,
                     )
                 config.identification.vehicleSpeedEnabled ->
-                    // An ECARX head unit has no GPS receiver of its own, so only the wheel speed
-                    // goes to the iPhone and it keeps using its own position.
+                    // Use the head unit's GNSS receiver when present (e.g. CS11_A4); fall back to
+                    // wheel-speed-only (NoPosition) only on ECARX units with no GPS provider.
                     VehicleSpeedLocationProvider(
-                        EcarxWheelSpeed.NoPosition,
+                        if (hasGpsProvider) AndroidCarPlayLocationProvider(this, precise = true)
+                        else EcarxWheelSpeed.NoPosition,
                         EcarxWheelSpeed.attach(applicationContext),
+                        log = ::appendLog,
                     )
                 else -> AndroidCarPlayLocationProvider(this, precise = true)
             }
@@ -5158,7 +5168,9 @@ class CarPlayHostActivity : ComponentActivity() {
                 "decoder=${if (airPlayConfig.hevc && hevcSoftwareDecoderEnabled) "software" else "hardware"} " +
                 "microphone=${airPlayConfig.microphone} " +
                 "location=${if (config.locationReportingEnabled) "enabled" else "disabled"}" +
+                "${if (config.identification.locationInformationEnabled && !config.identification.locationPositionOmitted) "+gps" else ""}" +
                 "${if (config.identification.vehicleSpeedEnabled) "+wheel-speed" else ""} " +
+                "gpsProvider=$hasGpsProvider " +
                 "mfi=${mfiTargetLabel(config.mfiTarget)}",
         )
         Log.i(

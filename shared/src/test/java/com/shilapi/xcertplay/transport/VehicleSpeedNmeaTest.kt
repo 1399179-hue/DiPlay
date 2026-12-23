@@ -62,6 +62,35 @@ class VehicleSpeedNmeaTest {
     }
 
     @Test
+    fun logsSummaryAfterOneMinuteIncludingSpeedStatusWhenEmpty() {
+        var now = 0L
+        val logs = mutableListOf<String>()
+        val emptySpeed = object : VehicleSpeedSource {
+            override fun start() = Unit
+            override fun stop() = Unit
+            override fun drain(): VehicleSpeedReading? = null
+            override fun status(): String = "sensor=ok speedStatus=notavailable gear=none"
+        }
+        val provider = VehicleSpeedLocationProvider(
+            FakePosition("\$GPGGA\r\n"),
+            emptySpeed,
+            log = { logs += it },
+            nowMillis = { now },
+        )
+
+        provider.onRequested(setOf(1, Iap2LocationMessages.VEHICLE_SPEED_DATA))
+        provider.start()
+        provider.latestNmea()
+        now = VehicleSpeedLocationProvider.SUMMARY_MILLIS
+        provider.latestNmea()
+
+        assertEquals(1, logs.size)
+        assertTrue(logs[0].contains("withPosition=2"))
+        assertTrue(logs[0].contains("withWheelSpeed=0"))
+        assertTrue(logs[0].contains("wheelSpeedReads=[sensor=ok speedStatus=notavailable gear=none]"))
+    }
+
+    @Test
     fun readsTheRequestedSentenceTypes() {
         val request = Iap2Messages.buildRaw(Iap2LocationMessages.START_LOCATION_INFORMATION) {
             void(1)

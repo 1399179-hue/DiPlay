@@ -294,4 +294,14 @@ class MediaClockTrimTest {
         trim.rateDue(backwards)
         assertEquals(48_000, trim.rate)
     }
+
+    @Test fun overflowedStepsTargetBelowQueueCeilingAndReportsMeasurement() {
+        val trim = MediaClockTrim(48_000, 14_400, measuresTarget = true)
+        for (tenth in 1..40) trim.sample(48_000, tenth * 100_000_000L)
+        assertEquals(45_600, trim.targetFramesForTest)
+        assertEquals(45_600L, trim.takeMeasured()?.targetFrames)
+
+        trim.overflowed(48_000)
+        assertEquals(36_000, trim.targetFramesForTest)
+    }
 }

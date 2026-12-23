@@ -29,10 +29,14 @@ import kotlin.math.roundToLong
  */
 internal class MediaClockTrim(
     private val sampleRate: Int,
-    private var targetFrames: Long,
+    targetFrames: Long,
     integral: Double = learnedTrim,
     private val measuresTarget: Boolean = false,
 ) {
+    /** The level, in frames, the trim steers to. */
+    var targetFrames = targetFrames
+        private set
+
     // Clean once for both phases: a NaN or out-of-range learned trim must never reach
     // roundToInt / setPlaybackRate, whether or not this instance measures the target.
     private var integral = if (integral.isFinite()) integral.coerceIn(-MAX_TRIM, MAX_TRIM) else 0.0
@@ -42,8 +46,12 @@ internal class MediaClockTrim(
         if (!learnedTrim.isFinite() || abs(learnedTrim) > MAX_TRIM) learnedTrim = this.integral
     }
 
-    private class Measuring(val halfStartNs: Long? = null, val earlierHalfMean: Double? = null) {
+    /** A [mean] level over half a measurement, and the mean of the levels the writes in it left, [afterWrites]. */
+    private class Half(val mean: Double, val afterWrites: Double)
+
+    private class Measuring(val halfStartNs: Long? = null, val earlier: Half? = null) {
         var levelFrameNs = 0.0
+        var afterWriteFrameNs = 0.0
     }
 
     private var level: Double? = null
@@ -61,11 +69,52 @@ internal class MediaClockTrim(
     private var lastUpdateNs: Long? = null
     private var compressedBacklog = false
     private var measuring: Measuring? = if (measuresTarget) Measuring() else null
+    private val startTargetFrames = targetFrames
+    /** The most the renderer held when its queue was full and dropped music, or 0 before that happens. */
+    private var ceilingFrames = 0L
+    /**
+     * The target was lowered below what the renderer held when its queue overflowed. Until the level
+     * comes down to the target, the waiting packets are the overflow itself, not decoder backpressure,
+     * so the integral still learns (#1177).
+     */
+    private var overflowRecovery = false
+    /** The measurement began at play(), with the start threshold queued, not after the lag guard cut the queue. */
+    private var measuringFromStart = true
+    private var lastMeasured: Measured? = null
 
-    /** Restarts target measurement; called when a packet was dropped or playback restarts. */
-    fun measureAgain() {
+    /** What a measurement found as it ended, in frames: the target it set and the shortfall added to reach it. */
+    class Measured(val targetFrames: Long, val startFrames: Long, val shortfallFrames: Long)
+
+    /** The measurement that ended since the last call, once, for the diagnostic report; null otherwise. */
+    fun takeMeasured(): Measured? = lastMeasured.also { lastMeasured = null }
+
+    /**
+     * Restarts target measurement: after play() by default, or [afterCut] when the lag guard cut
+     * queued music, which lowers the level for good so it may sit below the start threshold.
+     */
+    fun measureAgain(afterCut: Boolean = false) {
+        overflowRecovery = false
+        measuringFromStart = !afterCut
         if (measuresTarget) measuring = Measuring()
     }
+
+    /**
+     * The renderer's queue was full and dropped music while [bufferedFrames] were queued, in the
+     * track and waiting. The level cannot rise above that, so a target there never reads as
+     * overfull (#1177). Keep the target below what the renderer holds.
+     */
+    fun overflowed(bufferedFrames: Long) {
+        ceilingFrames = maxOf(ceilingFrames, bufferedFrames)
+        val maxTarget = maxTargetFrames()
+        if (targetFrames <= maxTarget) return
+        level = level?.let { (targetFrames * (1.0 + it) - maxTarget) / maxTarget }
+        targetFrames = maxTarget
+        overflowRecovery = true
+    }
+
+    private fun maxTargetFrames(): Long =
+        if (ceilingFrames <= 0L) Long.MAX_VALUE
+        else maxOf((ceilingFrames * MAX_TARGET_OF_CEILING).roundToLong(), startTargetFrames)
 
     /** The playback rate last asked of the track, in Hz. */
     var rate = sampleRate
@@ -96,8 +145,9 @@ internal class MediaClockTrim(
     ) {
         if (targetFrames <= 0L) return
         // Decoder backpressure is not evidence that the head unit's clock runs at a different
-        // rate; do not teach the *next* music stream an artificial clock correction.
-        compressedBacklog = compressedFrames > targetFrames
+        // rate; do not teach the *next* music stream an artificial clock correction. After an
+        // overflow lowered the target, waiting packets are the overflow itself, so still learn.
+        compressedBacklog = compressedFrames > targetFrames && !overflowRecovery
         val buffered = queuedFrames.coerceAtLeast(0L) +
             compressedFrames.coerceIn(0L, sampleRate.toLong() * MAX_BACKLOG_SECONDS)
         // A clock that jumps backwards is not a negative interval.
@@ -114,7 +164,7 @@ internal class MediaClockTrim(
         val measure = measuring
         if (measure != null) {
             if (!headMoving) return
-            addToMeasurement(measure, nowNs, elapsedNs, meanSinceLastWrite)
+            addToMeasurement(measure, nowNs, elapsedNs, meanSinceLastWrite, lastBuffered.toDouble())
         } else {
             val previous = level
             level = if (previous == null || elapsedNs > STALE_NS) error(buffered.toDouble())
@@ -133,6 +183,7 @@ internal class MediaClockTrim(
         nowNs: Long,
         elapsedNs: Long,
         meanSinceLastWrite: Double,
+        afterLastWrite: Double,
     ) {
         val halfStartNs = measure.halfStartNs
         if (halfStartNs == null) {
@@ -140,16 +191,24 @@ internal class MediaClockTrim(
             return
         }
         measure.levelFrameNs += meanSinceLastWrite * elapsedNs
+        measure.afterWriteFrameNs += afterLastWrite * elapsedNs
         if (nowNs - halfStartNs < MEASURE_HALF_NS) return
-        val halfMean = measure.levelFrameNs / (nowNs - halfStartNs)
-        val earlierHalfMean = measure.earlierHalfMean
-        if (earlierHalfMean == null || abs(halfMean - earlierHalfMean) > sampleRate * HALVES_AGREE_SECONDS) {
-            measuring = Measuring(nowNs, halfMean)
+        val half = Half(
+            measure.levelFrameNs / (nowNs - halfStartNs),
+            measure.afterWriteFrameNs / (nowNs - halfStartNs),
+        )
+        val earlier = measure.earlier
+        if (earlier == null || abs(half.mean - earlier.mean) > sampleRate * HALVES_AGREE_SECONDS) {
+            measuring = Measuring(nowNs, half)
             return
         }
-        targetFrames = earlierHalfMean.roundToLong()
-        level = 0.0
+        val late = if (measuringFromStart) (startTargetFrames - earlier.afterWrites).coerceAtLeast(0.0) else 0.0
+        val measured = (earlier.mean + late).roundToLong()
+        targetFrames = minOf(measured, maxTargetFrames())
+        if (measured > targetFrames) overflowRecovery = true
+        level = error(earlier.mean)
         measuring = null
+        lastMeasured = Measured(targetFrames, startTargetFrames, late.roundToLong())
     }
 
     /**
@@ -187,6 +246,7 @@ internal class MediaClockTrim(
         // A pause between updates is not drift: integrate at most one normal step over it.
         val seconds = if (previousUpdate == null) 0.0 else ((nowNs - previousUpdate) / 1e9).coerceAtMost(MAX_STEP_SECONDS)
         lastUpdateNs = nowNs
+        if (error <= 0.0) overflowRecovery = false
         if (!compressedBacklog) {
             // Anti-windup: once the bound is reached the integral stops charging, so clearing a
             // transient backlog does not leave minutes of pitch error to unwind.
@@ -225,8 +285,20 @@ internal class MediaClockTrim(
         const val HALVES_AGREE_SECONDS = 0.2
         /** A packet backlog longer than this is nonsense from a timestamp reset, not audio. */
         const val MAX_BACKLOG_SECONDS = 16L
+        /** At the level that overflowed, a third above the target so the trim clears the backlog. */
+        const val MAX_TARGET_OF_CEILING = 0.75
 
         /** The drift the last music stream settled on. Each process plays to one head unit. */
         @Volatile var learnedTrim = 0.0
     }
+}
+
+/** The text of the report line about the level the clock trim holds: numbers and fixed words only. */
+object MediaClockTrimLines {
+    /**
+     * A measurement ended (#1177): the level the trim now steers to, the start threshold, and how
+     * far below it the writes left the level, which was added to the target.
+     */
+    fun measured(targetFrames: Long, startFrames: Long, shortfallFrames: Long) =
+        "Audio: clock trim measured targetFrames=$targetFrames startFrames=$startFrames shortfallFrames=$shortfallFrames"
 }

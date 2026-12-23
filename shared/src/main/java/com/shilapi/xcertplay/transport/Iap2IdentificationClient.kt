@@ -58,6 +58,8 @@ data class Iap2IdentificationConfig(
     val chargingConnectors: EvChargingConnectors = EvChargingConnectors.CCS2_TYPE2,
     /** Also offer wheel speed ($PASCD) in the location component; needs [locationInformationEnabled]. */
     val vehicleSpeedEnabled: Boolean = false,
+    /** Omit NMEA GPS position sentences ($GPGGA/$GPRMC) when only wheel speed ($PASCD) is supplied. */
+    val locationPositionOmitted: Boolean = false,
 ) {
     constructor(
         name: String,
@@ -135,6 +137,7 @@ internal fun Iap2IdentificationConfig.forWirelessLink(
             locationInformationEnabled = false,
             vehicleStatusEnabled = false,
             vehicleSpeedEnabled = false,
+            locationPositionOmitted = false,
         )
     }
 }
@@ -194,9 +197,22 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
         config: Iap2IdentificationConfig,
         timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
         onProgress: (String) -> Unit = {},
-    ) = exchange(session::awaitReady, session::recv, session::send, config, timeoutMillis, onProgress)
+    ) {
+        identifyWithOutcome(config, timeoutMillis, onProgress)
+    }
+
+    @Throws(IphoneUsbException::class, Iap2IdentificationException::class)
+    internal fun identifyWithOutcome(
+        config: Iap2IdentificationConfig,
+        timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
+        onProgress: (String) -> Unit = {},
+    ): Iap2IdentificationOutcome =
+        exchange(session::awaitReady, session::recv, session::send, config, timeoutMillis, onProgress)
 
     companion object {
+        /** Outcome of a completed identification exchange. */
+        internal data class Iap2IdentificationOutcome(val locationDropped: Boolean)
+
         /** The identification exchange over any message link; [identify] runs it on the session. */
         internal fun exchange(
             awaitReady: (Long) -> Boolean,
@@ -205,7 +221,7 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
             config: Iap2IdentificationConfig,
             timeoutMillis: Long,
             onProgress: (String) -> Unit,
-        ) {
+        ): Iap2IdentificationOutcome {
             require(timeoutMillis in 1..MAXIMUM_TIMEOUT_MILLIS) {
                 "timeoutMillis must be in 1..$MAXIMUM_TIMEOUT_MILLIS"
             }
@@ -221,18 +237,37 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
                     ?: throw IphoneUsbException.TimedOut("Timed out waiting for iAP2 identification")
                 when (frame.messageId) {
                     START_IDENTIFICATION -> send(identificationInformation(config, omitted.orEmpty(), dropLocation = locationRetried), remainingMillis(deadlineNanos))
-                    IDENTIFICATION_ACCEPTED -> return
+                    IDENTIFICATION_ACCEPTED -> return Iap2IdentificationOutcome(locationDropped = locationRetried)
                     IDENTIFICATION_REJECTED -> {
                         val rejection = identificationRejection(frame)
                         // Some iPhones refuse the LocationInformation component outright while
                         // their location decision is pending (rejection listing parameter 0x0016,
                         // seen as a 9-attempt wired reconnect storm on the Lynk 03). Retry once
                         // without it before failing the whole stack rebuild.
-                        if (!locationRetried && rejection.parameterIds == setOf(LOCATION_INFORMATION_PARAMETER)) {
-                            locationRetried = true
-                            onProgress("iap2 identification retry without the location component")
-                            send(identificationInformation(config, emptySet(), dropLocation = true), remainingMillis(deadlineNanos))
-                            continue
+                        if (!locationRetried && LOCATION_INFORMATION_PARAMETER in rejection.parameterIds) {
+                            val remainingParams = rejection.parameterIds - LOCATION_INFORMATION_PARAMETER
+                            if (remainingParams.isEmpty()) {
+                                locationRetried = true
+                                onProgress("iap2 identification retry without the location component")
+                                send(identificationInformation(config, omitted.orEmpty(), dropLocation = true), remainingMillis(deadlineNanos))
+                                continue
+                            }
+                            if (omitted == null) {
+                                val combinedOmitted = Iap2IdentificationException.Rejected(
+                                    remainingParams,
+                                    rejection.unsupportedMessagesSent,
+                                    rejection.unsupportedMessagesReceived,
+                                ).omittableMessages()
+                                if (combinedOmitted != null) {
+                                    locationRetried = true
+                                    omitted = combinedOmitted
+                                    onProgress(
+                                        "iap2 identification retry without location component and unsupported messages ${combinedOmitted.sorted().hexadecimalIds()}",
+                                    )
+                                    send(identificationInformation(config, combinedOmitted, dropLocation = true), remainingMillis(deadlineNanos))
+                                    continue
+                                }
+                            }
                         }
                         if (omitted != null) throw rejection
                         omitted = rejection.omittableMessages() ?: throw rejection
@@ -320,7 +355,9 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
             dropLocation: Boolean = false,
         ): Iap2Frame {
             val wireless = config.wireless
-            val locationEnabled = config.locationInformationEnabled && !dropLocation
+            val positionEnabled = config.locationInformationEnabled && !dropLocation && !config.locationPositionOmitted
+            val speedEnabled = config.locationInformationEnabled && !dropLocation && config.vehicleSpeedEnabled
+            val locationEnabled = positionEnabled || speedEnabled
             var sentMessages = if (locationEnabled) {
                 MESSAGES_SENT_BY_ACCESSORY + LOCATION_INFORMATION
             } else {
@@ -398,13 +435,15 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
                     }
                 }
                 if (config.vehicleStatusEnabled) electricVehicleComponents(config.manufacturer, config.chargingConnectors)
-                if (config.locationInformationEnabled && !dropLocation) {
+                if (locationEnabled) {
                     group(22) {
                         u16(0, 0)
                         string(1, config.name)
-                        void(17)
-                        void(18)
-                        if (config.vehicleSpeedEnabled) void(20)
+                        if (positionEnabled) {
+                            void(17)
+                            void(18)
+                        }
+                        if (speedEnabled) void(20)
                     }
                 }
                 group(30) {
