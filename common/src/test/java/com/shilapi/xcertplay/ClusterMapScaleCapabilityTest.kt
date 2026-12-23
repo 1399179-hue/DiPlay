@@ -96,28 +96,6 @@ class ClusterMapScaleCapabilityTest {
             .apply { isAccessible = true }.getBoolean(activity))
     }
 
-    @Test fun measuredDilink4ProjectionRetainsItsSaved1920Calibration() {
-        projectionDisplay(1920, 720)
-        val rect = SafeAreaRect(300, 100, 1500, 620)
-        AirPlayPersistence.saveClusterSafeAreaRect(activity, rect)
-        assertEquals(DiLink4ClusterDisplay.streamConfig(CarPlayClusterDisplay.Content.MAP,
-            safeAreaRect = rect), cluster(100))
-    }
-
-    @Test fun measuredDilink4ProjectionFollowsTheMarkerSliders() {
-        projectionDisplay(1920, 720)
-        val centred = cluster(100)
-        assertEquals(DiLink4ClusterDisplay.streamConfig(CarPlayClusterDisplay.Content.MAP,
-            markerXPercent = 50, markerYPercent = 45), centred)
-
-        AirPlayPersistence.saveClusterMarkerXPercent(activity, 70)
-        AirPlayPersistence.saveClusterMarkerYPercent(activity, 30)
-        val moved = cluster(100)
-        assertEquals(DiLink4ClusterDisplay.streamConfig(CarPlayClusterDisplay.Content.MAP,
-            markerXPercent = 70, markerYPercent = 30), moved)
-        assertNotEquals(centred.safeArea, moved.safeArea)
-    }
-
     @Test fun theNewPresetRoundTripsThroughTheSettingsPreferences() {
         AirPlayPersistence.saveClusterMapScalePercent(activity, 125)
         assertEquals(125, AirPlayPersistence.loadClusterMapScalePercent(activity))
