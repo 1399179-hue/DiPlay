@@ -47,7 +47,8 @@ class Iap2WirelessControlClient(
         if (identified.vehicleStatusEnabled != identification.vehicleStatusEnabled) {
             onProgress("iap2 no battery reading: not declaring an electric vehicle")
         }
-        Iap2IdentificationClient(session).identify(identified, deadline.requireRemaining(), onProgress)
+        val identificationOutcome = Iap2IdentificationClient(session)
+            .identifyWithOutcome(identified, deadline.requireRemaining(), onProgress)
         onProgress("iap2 identification accepted")
         var stage = Iap2WirelessControlStage.IDENTIFIED
 
@@ -67,13 +68,20 @@ class Iap2WirelessControlClient(
         }
 
         var forwardedFrames = 0
+        val rxLog = Iap2RxLog()
         var wifiConfigurationsSent = 0
         var carPlayStartSessionsSent = 0
         var preTransportWiFiConfigurationsSent = 0
         var postTransportWiFiConfigurationsSent = 0
         var transportNotificationSeen = false
         var wirelessCarPlayAvailableSeen = false
-        val location = Iap2LocationReporter(locationProvider, onProgress, unsolicited = true)
+        val effectiveLocationProvider = if (identificationOutcome.locationDropped) {
+            onProgress("iap2 location reporter disabled: phone rejected location component")
+            null
+        } else {
+            locationProvider
+        }
+        val location = Iap2LocationReporter(effectiveLocationProvider, onProgress, unsolicited = true)
         val vehicleStatus = Iap2VehicleStatusReporter(vehicleStatusProvider, onProgress)
         try {
             while (true) {
@@ -213,7 +221,7 @@ class Iap2WirelessControlClient(
                     }
 
                     else -> {
-                        onProgress("iap2 rx=0x${incoming.messageId.toString(16).padStart(4, '0')}")
+                        rxLog.line(incoming.messageId)?.let(onProgress)
                         onIncoming(incoming)
                         forwardedFrames++
                     }

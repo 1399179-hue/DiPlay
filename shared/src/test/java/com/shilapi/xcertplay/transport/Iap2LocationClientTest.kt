@@ -115,6 +115,40 @@ class Iap2LocationClientTest {
         assertTrue(0xfffc in received)
     }
 
+    @Test
+    fun wheelSpeedOnlyIdentificationOmitsGgaAndRmcFields() {
+        val config = wiredIdentification(locationInformationEnabled = true).copy(
+            locationPositionEnabled = false,
+            vehicleSpeedEnabled = true,
+        )
+
+        val parameters = parameters(
+            Iap2IdentificationClient.identificationInformation(config).payload,
+        )
+        val componentFields = parameters(parameters.single { it.id == 22 }.payload).map { it.id }
+
+        assertFalse(17 in componentFields)
+        assertFalse(18 in componentFields)
+        assertTrue(20 in componentFields)
+        assertTrue(0xfffb in u16Values(parameters.single { it.id == 6 }.payload))
+    }
+
+    @Test
+    fun locationIsOmittedWhenNeitherPositionNorSpeedIsEnabled() {
+        val config = wiredIdentification(locationInformationEnabled = true).copy(
+            locationPositionEnabled = false,
+            vehicleSpeedEnabled = false,
+        )
+
+        val parameters = parameters(
+            Iap2IdentificationClient.identificationInformation(config).payload,
+        )
+
+        assertNull(parameters.firstOrNull { it.id == 22 })
+        assertFalse(0xfffb in u16Values(parameters.single { it.id == 6 }.payload))
+        assertFalse(0xfffa in u16Values(parameters.single { it.id == 7 }.payload))
+    }
+
     private fun wiredIdentification(locationInformationEnabled: Boolean) = Iap2IdentificationConfig(
         name = "xcertplay",
         modelIdentifier = "xcertplay",

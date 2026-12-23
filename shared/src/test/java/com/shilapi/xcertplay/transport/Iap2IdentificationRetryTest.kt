@@ -79,10 +79,29 @@ class Iap2IdentificationRetryTest {
         val located = config.copy(locationInformationEnabled = true)
         val phone = Phone(start(), rejected(Iap2Parameter(0x16, byteArrayOf())), accepted())
         val progress = mutableListOf<String>()
-        phone.identifyLocated(located, progress::add)
+        val outcome = phone.identifyLocated(located, progress::add)
+        assertTrue(outcome.locationDropped)
         assertEquals(2, phone.sent.size)
         assertNull(Iap2ParameterList.parse(phone.sent[1].payload).first(22))
         assertEquals(listOf("iap2 identification retry without the location component"), progress)
+    }
+
+    @Test
+    fun combinedLocationAndUnsupportedMessagesRejectionIsRetriedTogether() {
+        val located = config.copy(locationInformationEnabled = true)
+        val combined = rejected(
+            Iap2Parameter(0x16, byteArrayOf()),
+            Iap2Parameter(6, byteArrayOf(0x43, 0x01)),
+            Iap2Parameter(7, byteArrayOf(0x43, 0x00)),
+        )
+        val phone = Phone(start(), combined, accepted())
+        val outcome = phone.identifyLocated(located) {}
+        assertTrue(outcome.locationDropped)
+        assertEquals(2, phone.sent.size)
+        val retryParams = Iap2ParameterList.parse(phone.sent[1].payload)
+        assertNull(retryParams.first(22))
+        assertFalse(0x4301 in u16Values(retryParams.first(6)!!.payload))
+        assertFalse(0x4300 in u16Values(retryParams.first(7)!!.payload))
     }
 
     @Test

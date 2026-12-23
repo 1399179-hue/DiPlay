@@ -45,7 +45,8 @@ class Iap2WiredControlClient(
         if (identified.vehicleStatusEnabled != identification.vehicleStatusEnabled) {
             onProgress("iap2 no battery reading: not declaring an electric vehicle")
         }
-        Iap2IdentificationClient(session).identify(identified, requireRemaining(deadlineNanos), onProgress)
+        val identificationOutcome = Iap2IdentificationClient(session)
+            .identifyWithOutcome(identified, requireRemaining(deadlineNanos), onProgress)
         onProgress("iap2 identification accepted")
         var stage = Iap2WiredControlStage.IDENTIFIED
         mfi.run(session, requireRemaining(deadlineNanos), onProgress)
@@ -59,10 +60,17 @@ class Iap2WiredControlClient(
         onProgress("iap2 power/subscriptions sent")
 
         var forwardedFrames = 0
+        val rxLog = Iap2RxLog()
         var carPlayStartSessions = 0
         // Asked once per attempt while the iPhone has not connected; see WiredStartAgain.
         var startAgainDecided = false
-        val location = Iap2LocationReporter(locationProvider, onProgress, unsolicited = true)
+        val effectiveLocationProvider = if (identificationOutcome.locationDropped) {
+            onProgress("iap2 location reporter disabled: phone rejected location component")
+            null
+        } else {
+            locationProvider
+        }
+        val location = Iap2LocationReporter(effectiveLocationProvider, onProgress, unsolicited = true)
         val vehicleStatus = Iap2VehicleStatusReporter(vehicleStatusProvider, onProgress)
         try {
             while (true) {
@@ -133,7 +141,7 @@ class Iap2WiredControlClient(
                     }
 
                     else -> {
-                        onProgress("iap2 rx=0x${incoming.messageId.toString(16).padStart(4, '0')}")
+                        rxLog.line(incoming.messageId)?.let(onProgress)
                         onIncoming(incoming)
                         forwardedFrames++
                     }

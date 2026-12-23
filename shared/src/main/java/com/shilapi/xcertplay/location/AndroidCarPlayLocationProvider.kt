@@ -231,5 +231,11 @@ class AndroidCarPlayLocationProvider(
         /** A GPS fix this recent wins over any other provider. */
         private const val GPS_FRESH_MILLIS = 2_000L
         private const val SATELLITE_STATUS_MAX_AGE_MILLIS = 3_000L
+
+        /** Whether this Android head unit exposes a hardware GNSS/GPS location provider. */
+        fun hasGpsProvider(context: Context): Boolean = runCatching {
+            val manager = context.applicationContext.getSystemService(LocationManager::class.java)
+            manager != null && LocationManager.GPS_PROVIDER in manager.allProviders
+        }.getOrDefault(false)
     }
 }

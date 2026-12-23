@@ -53,6 +53,9 @@ internal object EcarxWheelSpeed : VehicleSpeedSource {
     private var executor: ScheduledExecutorService? = null
     private val samples = ArrayList<VehicleSpeedSample>()
     private var gear: VehicleGear? = null
+    private var lastGearEvent: Int? = null
+    private var lastSpeedRaw: Float? = null
+    private var lastLookupError: String? = null
     private var reads = 0
     private var firstSampleLogged = false
     private var failureLogged = false
@@ -101,6 +104,15 @@ internal object EcarxWheelSpeed : VehicleSpeedSource {
         return VehicleSpeedReading(current, samples.toList()).also { samples.clear() }
     }
 
+    @Synchronized
+    override fun status(): String {
+        val lookup = if (sensor != null) "ok" else lastLookupError ?: "unready"
+        val speedState = speedStatusLogged ?: "unasked"
+        val gearState = gear?.letter?.toString() ?: "none(raw=$lastGearEvent)"
+        val speedValue = lastSpeedRaw?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "none"
+        return "sensor=$lookup speedStatus=$speedState gear=$gearState rawSpeed=$speedValue"
+    }
+
     internal fun gear(event: Int): VehicleGear? = when (event) {
         GEAR_PARK -> VehicleGear.PARK
         GEAR_REVERSE -> VehicleGear.REVERSE
@@ -119,7 +131,10 @@ internal object EcarxWheelSpeed : VehicleSpeedSource {
         if (reads++ % GEAR_EVERY_READS == 0) {
             val event = runCatching { call(sensor, "getSensorEvent", SENSOR_TYPE_GEAR) as Int }.getOrNull()
             val next = event?.let(::gear)
-            val changed = synchronized(this) { (gear != next).also { gear = next } }
+            val changed = synchronized(this) {
+                lastGearEvent = event
+                (gear != next).also { gear = next }
+            }
             if (changed) Log.i(TAG, "gear $next (event $event)")
         }
         // The gear read may have dropped this manager: the new one is asked, not this one.
@@ -127,6 +142,7 @@ internal object EcarxWheelSpeed : VehicleSpeedSource {
         if (!askSpeedSupported(sensor)) return
         val before = SystemClock.elapsedRealtime()
         val raw = runCatching { call(sensor, "getSensorLatestValue", SENSOR_TYPE_CAR_SPEED) as Float }.getOrNull() ?: return
+        synchronized(this) { lastSpeedRaw = raw }
         val speed = metersPerSecond(raw) ?: return
         val sample = VehicleSpeedSample((before + SystemClock.elapsedRealtime()) / 2, speed)
         synchronized(this) {
@@ -159,7 +175,9 @@ internal object EcarxWheelSpeed : VehicleSpeedSource {
             sensor = it
             lastSuccessAt = now
             failures = 0
+            synchronized(this) { lastLookupError = null }
         }.onFailure {
+            synchronized(this) { lastLookupError = (it.cause ?: it).javaClass.simpleName }
             if (!failureLogged) Log.w(TAG, "ECARX sensors unavailable, retrying", it)
             failureLogged = true
         }.getOrNull()
