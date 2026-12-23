@@ -4952,8 +4952,9 @@ class CarPlayHostActivity : ComponentActivity() {
             override fun onDebugLog(message: String) {
                 if (DiagnosticRedactor.redact(message) == null) return
                 if (message.startsWith(CarPlayController.CONNECTION_DIAGNOSTIC_PREFIX + " ")) {
-                    // Retain old-controller teardown evidence without accepting its UI/session state.
-                    AsyncDiagnosticLog.append(diagnosticLog, message)
+                    // Retain old-controller teardown evidence without accepting its UI/session state, also once
+                    // this screen has closed its log.
+                    AsyncDiagnosticLog.append(diagnosticLog, message, afterClose = true)
                     return
                 }
                 runOnUiThread {
@@ -5612,6 +5613,15 @@ class CarPlayHostActivity : ComponentActivity() {
         val size = activeDisplaySize ?: return
         cancelReconnect()
         startupRetryBudget.disconnected()
+        // Every caller starts a new attempt, a display change or a switch to USB included, so the stop of the
+        // last one no longer holds: its failure must be shown and a lost session reconnected.
+        startupRetryStopped = false
+        // A retry the last attempt left waiting would only return on the generation check, and until it fires
+        // reconnectScheduled would drop the new attempt's failures, leaving no retry and no Retry button.
+        pendingReconnect?.let(mainHandler::removeCallbacks)
+        pendingReconnect = null
+        reconnectScheduled = false
+        reconnectWaitsForBluetooth = false
         startupRetryButton?.visibility = View.GONE
         appendLog(reason)
         activeScreenStreamTypes.clear()

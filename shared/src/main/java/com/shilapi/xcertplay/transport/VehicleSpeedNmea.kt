@@ -35,7 +35,8 @@ object PascdEncoder {
             append(reading.gear.letter).append(",0,").append(samples.size)
             for (sample in samples) {
                 append(',').append(format("%.2f", (sample.elapsedMillis - start) / 1000.0))
-                append(',').append(format("%.3f", sample.metersPerSecond.coerceAtLeast(0.0)))
+                // coerceAtLeast lets NaN through, and String.format writes it as "NaN".
+                append(',').append(format("%.3f", sample.metersPerSecond.takeIf { it.isFinite() && it > 0.0 } ?: 0.0))
             }
         }
         var checksum = 0
