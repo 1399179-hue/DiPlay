@@ -2,6 +2,17 @@ package com.shilapi.xcertplay
 
 import android.graphics.Color
 
+internal enum class DiPlayUiStyle(val key: String) {
+    DEFAULT_BLUE_WHITE("default"),
+    LYNK_COLD_BLUE("lynk_cold_blue"),
+    LYNK_TRACK_RED("lynk_track_red");
+
+    companion object {
+        fun fromKey(value: String?): DiPlayUiStyle =
+            entries.firstOrNull { it.key == value } ?: DEFAULT_BLUE_WHITE
+    }
+}
+
 /** Semantic colors for DiPlay-owned chrome. Media canvases and cluster-specific palettes stay separate. */
 internal data class DiPlayPalette(
     val background: Int,
@@ -33,7 +44,12 @@ internal data class DiPlayPalette(
     val overlayDanger: Int,
 ) {
     companion object {
-        fun of(night: Boolean): DiPlayPalette = if (night) DARK else LIGHT
+        fun of(night: Boolean, style: DiPlayUiStyle = DiPlayUiStyle.DEFAULT_BLUE_WHITE): DiPlayPalette =
+            when (style) {
+                DiPlayUiStyle.DEFAULT_BLUE_WHITE -> if (night) DARK else LIGHT
+                DiPlayUiStyle.LYNK_COLD_BLUE -> if (night) COLD_BLUE_DARK else COLD_BLUE_LIGHT
+                DiPlayUiStyle.LYNK_TRACK_RED -> if (night) TRACK_RED_DARK else TRACK_RED_LIGHT
+            }
 
         val DARK = DiPlayPalette(
             background = Color.rgb(12, 17, 27),
@@ -66,9 +82,6 @@ internal data class DiPlayPalette(
         )
 
         val LIGHT = DiPlayPalette(
-            // Apple's iOS light system: a cool grouped background, white cards, and system blue as
-            // the single accent. The blue is the darker "accessible" variant so white-on-accent
-            // text and accent-on-background both clear WCAG 4.5:1; plain #007AFF does not.
             background = Color.rgb(242, 242, 247),
             surface = Color.rgb(255, 255, 255),
             button = Color.rgb(232, 232, 237),
@@ -96,6 +109,126 @@ internal data class DiPlayPalette(
             overlayAccentTrack = Color.rgb(10, 110, 46),
             overlayTrackOff = Color.rgb(199, 199, 204),
             overlayDanger = Color.rgb(193, 39, 45),
+        )
+
+        val COLD_BLUE_DARK = DiPlayPalette(
+            background = Color.rgb(18, 21, 25),
+            surface = Color.rgb(28, 32, 37),
+            button = Color.rgb(39, 45, 51),
+            outline = Color.rgb(47, 54, 61),
+            railSelected = Color.rgb(34, 52, 68),
+            railSelectedOutline = Color.rgb(74, 112, 140),
+            primaryText = Color.rgb(245, 246, 247),
+            secondaryText = Color.rgb(174, 182, 189),
+            accent = Color.rgb(174, 213, 220),
+            onAccent = Color.rgb(18, 21, 25),
+            accentTrack = Color.rgb(74, 122, 138),
+            trackOff = Color.rgb(55, 62, 70),
+            warning = Color.rgb(241, 186, 121),
+            success = Color.rgb(151, 214, 181),
+            danger = Color.rgb(208, 66, 66),
+            ripple = 0x33AED5DC,
+            focusRing = Color.rgb(174, 213, 220),
+            systemBar = Color.rgb(18, 21, 25),
+            systemBarIconsAreDark = false,
+            overlayBackground = Color.rgb(18, 21, 25),
+            overlayPrimaryText = Color.rgb(245, 246, 247),
+            overlaySecondaryText = Color.rgb(174, 182, 189),
+            overlayAccent = Color.rgb(174, 213, 220),
+            overlayOnAccent = Color.rgb(18, 21, 25),
+            overlayAccentTrack = Color.rgb(74, 122, 138),
+            overlayTrackOff = Color.rgb(55, 62, 70),
+            overlayDanger = Color.rgb(208, 66, 66),
+        )
+
+        val COLD_BLUE_LIGHT = DiPlayPalette(
+            background = Color.rgb(233, 238, 246),
+            surface = Color.rgb(248, 250, 253),
+            button = Color.rgb(220, 229, 241),
+            outline = Color.rgb(167, 181, 199),
+            railSelected = Color.rgb(215, 229, 247),
+            railSelectedOutline = Color.rgb(145, 173, 208),
+            primaryText = Color.rgb(28, 28, 30),
+            secondaryText = Color.rgb(90, 100, 116),
+            accent = Color.rgb(36, 90, 156),
+            onAccent = Color.WHITE,
+            accentTrack = Color.rgb(36, 90, 156),
+            trackOff = Color.rgb(167, 181, 199),
+            warning = Color.rgb(138, 83, 0),
+            success = Color.rgb(30, 122, 60),
+            danger = Color.rgb(193, 39, 45),
+            ripple = 0x33245A9C,
+            focusRing = Color.rgb(36, 90, 156),
+            systemBar = Color.rgb(233, 238, 246),
+            systemBarIconsAreDark = true,
+            overlayBackground = Color.rgb(238, 243, 249),
+            overlayPrimaryText = Color.rgb(28, 28, 30),
+            overlaySecondaryText = Color.rgb(90, 100, 116),
+            overlayAccent = Color.rgb(36, 90, 156),
+            overlayOnAccent = Color.WHITE,
+            overlayAccentTrack = Color.rgb(36, 90, 156),
+            overlayTrackOff = Color.rgb(167, 181, 199),
+            overlayDanger = Color.rgb(193, 39, 45),
+        )
+
+        val TRACK_RED_DARK = DiPlayPalette(
+            background = Color.rgb(7, 9, 14),
+            surface = Color.rgb(17, 22, 34),
+            button = Color.rgb(26, 33, 48),
+            outline = Color.rgb(44, 52, 72),
+            railSelected = Color.rgb(66, 20, 24),
+            railSelectedOutline = Color.rgb(180, 48, 44),
+            primaryText = Color.rgb(248, 250, 252),
+            secondaryText = Color.rgb(148, 163, 184),
+            accent = Color.rgb(255, 76, 65),
+            onAccent = Color.WHITE,
+            accentTrack = Color.rgb(180, 42, 36),
+            trackOff = Color.rgb(44, 52, 72),
+            warning = Color.rgb(245, 158, 11),
+            success = Color.rgb(52, 211, 153),
+            danger = Color.rgb(255, 45, 85),
+            ripple = 0x33FF4C41,
+            focusRing = Color.rgb(255, 76, 65),
+            systemBar = Color.rgb(7, 9, 14),
+            systemBarIconsAreDark = false,
+            overlayBackground = Color.rgb(9, 11, 16),
+            overlayPrimaryText = Color.rgb(248, 250, 252),
+            overlaySecondaryText = Color.rgb(148, 163, 184),
+            overlayAccent = Color.rgb(255, 76, 65),
+            overlayOnAccent = Color.WHITE,
+            overlayAccentTrack = Color.rgb(180, 42, 36),
+            overlayTrackOff = Color.rgb(44, 52, 72),
+            overlayDanger = Color.rgb(255, 45, 85),
+        )
+
+        val TRACK_RED_LIGHT = DiPlayPalette(
+            background = Color.rgb(245, 246, 249),
+            surface = Color.rgb(255, 255, 255),
+            button = Color.rgb(232, 234, 240),
+            outline = Color.rgb(206, 210, 220),
+            railSelected = Color.rgb(253, 232, 232),
+            railSelectedOutline = Color.rgb(225, 150, 148),
+            primaryText = Color.rgb(20, 22, 28),
+            secondaryText = Color.rgb(92, 98, 112),
+            accent = Color.rgb(200, 30, 30),
+            onAccent = Color.WHITE,
+            accentTrack = Color.rgb(200, 30, 30),
+            trackOff = Color.rgb(200, 204, 214),
+            warning = Color.rgb(154, 88, 0),
+            success = Color.rgb(24, 128, 64),
+            danger = Color.rgb(193, 24, 36),
+            ripple = 0x33C81E1E,
+            focusRing = Color.rgb(200, 30, 30),
+            systemBar = Color.rgb(245, 246, 249),
+            systemBarIconsAreDark = true,
+            overlayBackground = Color.rgb(248, 249, 252),
+            overlayPrimaryText = Color.rgb(20, 22, 28),
+            overlaySecondaryText = Color.rgb(92, 98, 112),
+            overlayAccent = Color.rgb(200, 30, 30),
+            overlayOnAccent = Color.WHITE,
+            overlayAccentTrack = Color.rgb(200, 30, 30),
+            overlayTrackOff = Color.rgb(200, 204, 214),
+            overlayDanger = Color.rgb(193, 24, 36),
         )
     }
 }

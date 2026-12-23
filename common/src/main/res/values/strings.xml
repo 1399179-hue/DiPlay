@@ -1002,4 +1002,14 @@
     <string name="car_sees_usb_device_not_iphone">The car sees a USB device, but not an iPhone</string>
     <string name="last_connection_attempt">Last connection attempt (%1$s): %2$s</string>    <string name="wifi_direct_refused_beside_hotspot">The car hotspot is on, and Wi-Fi Direct cannot start beside it</string>
     <string name="connection_help_bluetooth">Unlock the iPhone, enable Bluetooth and Wi-Fi, and pair it with the head unit. Keep it nearby, then retry.</string>
+    <string name="settings_ui_style">UI style</string>
+    <string name="settings_ui_style_description">Choose the visual palette used by DiPlay menus and overlays.</string>
+    <string name="settings_ui_style_default">Default Blue &amp; White</string>
+    <string name="settings_ui_style_cold_blue">Lynk Cold Slate Blue</string>
+    <string name="settings_ui_style_track_red">Lynk Track Black &amp; Red</string>
+    <string name="open_lynk03_dash">Open 03 Telemetry Dash</string>
+    <string name="lynk03_dash_description">Open standalone Lynk03Dash</string>
+    <string name="open_lynk03_dash_missing">Lynk03Dash is not installed yet</string>
+    <string name="settings_hud_projection_fold">HUD &amp; cluster projection (optional)</string>
+    <string name="settings_hud_projection_fold_description">Collapsed by default for Lynk 03 without HUD hardware</string>
 </resources>

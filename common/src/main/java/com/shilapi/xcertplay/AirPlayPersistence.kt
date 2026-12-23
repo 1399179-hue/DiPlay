@@ -67,6 +67,7 @@ object AirPlayPersistence {
     private const val KEY_MODEL = "model"
     private const val KEY_OEM_LABEL = "oem_label"
     private const val KEY_APP_APPEARANCE = "app_appearance"
+    private const val KEY_UI_STYLE = "ui_style"
     private const val KEY_CARPLAY_NIGHT_MODE = "carplay_night_mode"
     private const val KEY_CARPLAY_NIGHT_START = "carplay_night_start_minute"
     private const val KEY_CARPLAY_NIGHT_END = "carplay_night_end_minute"
@@ -587,6 +588,15 @@ object AirPlayPersistence {
     fun saveAppAppearance(context: Context, appearance: AppAppearance) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_APP_APPEARANCE, appearance.key).apply()
+    }
+
+    internal fun loadUiStyle(context: Context): DiPlayUiStyle = DiPlayUiStyle.fromKey(
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_UI_STYLE, null),
+    )
+
+    internal fun saveUiStyle(context: Context, style: DiPlayUiStyle) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_UI_STYLE, style.key).apply()
     }
 
     fun loadCarPlayNightMode(context: Context): CarPlayNightMode = CarPlayNightMode.fromKey(
@@ -1269,13 +1279,12 @@ object AirPlayPersistence {
             .remove("cluster_safe_area_1920x720").apply()
     }
 
-    fun loadRightHandDrive(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_RIGHT_HAND_DRIVE, false)
+    // Left-hand drive only on Lynk & Co 03 (CS11_A4).
+    fun loadRightHandDrive(context: Context): Boolean = false
 
     fun saveRightHandDrive(context: Context, rightHandDrive: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(KEY_RIGHT_HAND_DRIVE, rightHandDrive)
+            .putBoolean(KEY_RIGHT_HAND_DRIVE, false)
             .apply()
     }
 

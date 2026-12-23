@@ -32,30 +32,17 @@ class CarHotspotSetupTest {
         assertFalse(eligible())
     }
 
-    @Test fun qualcommBydWithoutNavigationServicesCanReachHotspotSetup() {
+    @Test fun bydHeadUnitDetectionStaysDisabledForLynkBuild() {
         ShadowBuild.setManufacturer("QUALCOMM")
         ShadowBuild.setBrand("qti")
         installPackage("com.byd.carsettings", system = true)
-        assertFalse(BydOutputSettings.navigationAvailable(context))
-        assertTrue(CarHotspotSetup.isBydHeadUnit(context))
-        assertTrue(CarHotspotSettings.visible(CarHotspotSetup.isBydHeadUnit(context), LocalAdb.Access.NOT_APPROVED))
-        assertFalse(CarHotspotSettings.visible(CarHotspotSetup.isBydHeadUnit(context), LocalAdb.Access.UNREACHABLE))
-    }
-
-    @Test fun userInstalledLookalikeDoesNotIdentifyABydHeadUnit() {
-        installPackage("com.byd.carsettings", system = false)
+        installPackage("com.byd.amapservice", system = true)
         assertFalse(CarHotspotSetup.isBydHeadUnit(context))
     }
 
     @Test fun genericHeadUnitRemainsHiddenEvenWithAdbReady() {
         assertFalse(CarHotspotSetup.isBydHeadUnit(context))
         assertFalse(CarHotspotSettings.visible(CarHotspotSetup.isBydHeadUnit(context), LocalAdb.Access.READY))
-    }
-
-    @Test fun existingNavigationBasedDetectionIsPreserved() {
-        installPackage("com.byd.amapservice", system = true)
-        assertTrue(BydOutputSettings.navigationAvailable(context))
-        assertTrue(CarHotspotSetup.isBydHeadUnit(context))
     }
 
     @Test fun onlyBydWithSupportedAdbSeesTheSettingIncludingBeforeApproval() {

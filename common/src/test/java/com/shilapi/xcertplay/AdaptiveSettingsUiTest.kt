@@ -358,9 +358,9 @@ class AdaptiveSettingsUiTest {
     @Test fun searchNamesOpenTheirOwnCategoryNotACardThatLinksToIt() {
         val screen = openSettings()
         val index = ReflectionHelpers.callInstanceMethod<List<Any>>(screen, "buildSettingsSearchIndex")
-        val advanced = index.single { ReflectionHelpers.getField<String>(it, "title") == screen.getString(R.string.settings_advanced) }
+        val display = index.single { ReflectionHelpers.getField<String>(it, "title") == screen.getString(R.string.settings_display) }
 
-        assertEquals(SettingsCategory.ADVANCED, ReflectionHelpers.getField<SettingsCategory>(advanced, "category"))
+        assertEquals(SettingsCategory.DISPLAY, ReflectionHelpers.getField<SettingsCategory>(display, "category"))
     }
 
     @Test fun aRowBeforeAButtonKeepsTheGap() {
@@ -467,37 +467,6 @@ class AdaptiveSettingsUiTest {
         assertEquals("home", ReflectionHelpers.getField<String>(screen, "page"))
     }
 
-    @Test fun advancedContainsOnlyExpertSections() {
-        val screen = openSettings()
-        descendants(screen.window.decorView)
-            .single { candidate ->
-                candidate.contentDescription == screen.getString(
-                    R.string.settings_open_category,
-                    screen.getString(R.string.settings_advanced),
-                ) && descendants(candidate).filterIsInstance<TextView>().count() == 2
-            }
-            .performClick()
-
-        assertTrue(texts(screen).any { it.text == screen.getString(R.string.settings_advanced_caution_title) })
-        assertTrue(texts(screen).any { it.text == screen.getString(R.string.carplay_map_on_instrument_cluster_experimental) })
-        assertTrue(texts(screen).any { it.text == screen.getString(R.string.advanced_vehicle_data) })
-        assertFalse(texts(screen).any { it.text == screen.getString(R.string.automatic_connection) })
-        assertFalse(texts(screen).any { it.text == screen.getString(R.string.display_and_performance) })
-        assertFalse(texts(screen).any { it.text == screen.getString(R.string.audio_routing) })
-        assertFalse(texts(screen).any { it.text == screen.getString(R.string.location) })
-        assertFalse(texts(screen).any { it.text == screen.getString(R.string.diagnostics) })
-    }
-
-    @Test fun displayOpensPictureAdjustments() {
-        val screen = openSettings()
-        descendants(screen.window.decorView)
-            .single { it.contentDescription == screen.getString(R.string.settings_open_category,
-                screen.getString(R.string.settings_display)) }
-            .performClick()
-
-        assertTrue(texts(screen).any { it.text == screen.getString(R.string.picture_adjustments) })
-    }
-
     @Test fun settingsLiveWhereDriversLookForThem() {
         val screen = openSettings()
         fun visibleIn(category: Int): List<CharSequence> {
@@ -511,46 +480,29 @@ class AdaptiveSettingsUiTest {
         val display = visibleIn(R.string.settings_display)
         val audio = visibleIn(R.string.audio)
         val vehicle = visibleIn(R.string.settings_vehicle)
-        val advanced = visibleIn(R.string.settings_advanced)
-        val navigation = visibleIn(R.string.settings_navigation)
+        val diagnostics = visibleIn(R.string.diagnostics)
 
-        listOf(R.string.steering_identification, R.string.steering_test, R.string.vehicle_probe).forEach { title ->
+        listOf(R.string.steering_identification, R.string.steering_test, R.string.vehicle_probe,
+            R.string.car_button_in_carplay, R.string.settings_hud_projection_fold).forEach { title ->
             assertTrue(text(title), text(title) in vehicle)
-            listOf(display, audio, navigation, advanced).forEach { category ->
+            listOf(display, audio, diagnostics).forEach { category ->
                 assertFalse(text(title), text(title) in category)
             }
         }
-        assertTrue(text(R.string.geely_vehicle) in navigation)
-        listOf(display, audio, vehicle, advanced).forEach { category ->
-            assertFalse(text(R.string.geely_vehicle), text(R.string.geely_vehicle) in category)
-        }
-        assertTrue(text(R.string.settings_vehicle_map_experimental) in advanced)
-        listOf(display, audio, navigation, vehicle).forEach { category ->
-            assertFalse(text(R.string.settings_vehicle_map_experimental), text(R.string.settings_vehicle_map_experimental) in category)
-        }
         assertTrue(audio.any { it.startsWith(text(R.string.vehicle_audio_output_mode)) })
-        assertFalse(advanced.any { it.startsWith(text(R.string.vehicle_audio_output_mode)) })
         assertTrue(audio.any { it.startsWith(text(R.string.music_buffer)) })
-        listOf(R.string.main_buffered_audio, R.string.settings_car_bluetooth_audio, R.string.efficient_video, R.string.smooth_video, R.string.settings_direct_video_output, R.string.settings_low_latency_decoder, R.string.call_echo_cancellation, R.string.call_voice_filter, R.string.contrib_audio_home_toggle_audio_focus).forEach {
-            assertTrue(text(it), text(it) in advanced)
-            assertFalse(text(it), text(it) in audio)
+        listOf(R.string.main_buffered_audio, R.string.settings_car_bluetooth_audio,
+            R.string.call_echo_cancellation, R.string.call_voice_filter, R.string.contrib_audio_home_toggle_audio_focus).forEach {
+            assertTrue(text(it), text(it) in audio)
+            assertFalse(text(it), text(it) in vehicle)
         }
-        assertTrue(text(R.string.right_hand_drive) in vehicle)
-        assertTrue(text(R.string.car_button_in_carplay) in vehicle)
-        assertTrue(text(R.string.wheel_siri_key) in vehicle)
-        assertTrue(text(R.string.settings_wheel_keys) in vehicle)
-        assertTrue(text(R.string.settings_navigation_wheel_volume) in advanced)
-        assertFalse(text(R.string.settings_navigation_wheel_volume) in audio)
-        assertFalse(text(R.string.settings_navigation_wheel_volume) in vehicle)
-        assertTrue(text(R.string.side_panel) in advanced)
         assertTrue(display.any { it.startsWith(text(R.string.settings_app_appearance)) })
-        assertFalse(audio.any { it.startsWith(text(R.string.settings_app_appearance)) })
-        assertFalse(vehicle.any { it.startsWith(text(R.string.settings_app_appearance)) })
-        assertFalse(advanced.any { it.startsWith(text(R.string.settings_app_appearance)) })
-        listOf(R.string.main_buffered_audio, R.string.efficient_video, R.string.smooth_video, R.string.settings_direct_video_output, R.string.settings_low_latency_decoder, R.string.call_echo_cancellation, R.string.call_voice_filter, R.string.right_hand_drive, R.string.car_button_in_carplay,
-            R.string.side_panel, R.string.split_screen_areas, R.string.carplay_rotation).forEach {
-            assertFalse(text(it), text(it) in display)
-        }
+        assertTrue(display.any { it.startsWith(text(R.string.settings_ui_style)) })
+        assertTrue(text(R.string.side_panel) in display)
+        assertTrue(text(R.string.split_screen_areas) in display)
+        assertFalse(text(R.string.right_hand_drive) in vehicle)
+        assertFalse(text(R.string.carplay_rotation) in display)
+        assertFalse(text(R.string.upload_report_to_cloud) in diagnostics)
     }
 
     @Test
@@ -565,7 +517,7 @@ class AdaptiveSettingsUiTest {
             CarPlaySessionDisplay(800, 480, Surface.ROTATION_0, false, false, 800, 480)) { stops++ }
         CarPlayBackgroundSession.active = true
         try {
-            ReflectionHelpers.setField(screen, "settingsCategory", SettingsCategory.ADVANCED)
+            ReflectionHelpers.setField(screen, "settingsCategory", SettingsCategory.AUDIO)
             listOf(R.string.call_echo_cancellation, R.string.call_voice_filter).forEach { title ->
                 PendingReconnect.clear()
                 ReflectionHelpers.callInstanceMethod<Unit>(screen, "render")
@@ -601,7 +553,7 @@ class AdaptiveSettingsUiTest {
             CarPlaySessionDisplay(800, 480, Surface.ROTATION_0, false, false, 800, 480)) { stops++ }
         CarPlayBackgroundSession.active = true
         try {
-            ReflectionHelpers.setField(screen, "settingsCategory", SettingsCategory.ADVANCED)
+            ReflectionHelpers.setField(screen, "settingsCategory", SettingsCategory.AUDIO)
             PendingReconnect.clear()
             ReflectionHelpers.callInstanceMethod<Unit>(screen, "render")
             val setting = descendants(screen.window.decorView).filterIsInstance<Switch>()
@@ -646,7 +598,7 @@ class AdaptiveSettingsUiTest {
                 destination.contentDescription?.endsWith(" settings") == true &&
                 descendants(destination).filterIsInstance<ImageView>().count() == 1
         }.toList()
-        assertEquals(10, destinations.size)
+        assertEquals(8, destinations.size)
         destinations.forEach { destination ->
             assertEquals(1, descendants(destination).filterIsInstance<ImageView>().count())
         }
@@ -655,7 +607,7 @@ class AdaptiveSettingsUiTest {
     @Test fun compactOverviewCategoriesHaveIcons() {
         val screen = openSettings()
         listOf(SettingsCategory.CONNECTION, SettingsCategory.DISPLAY, SettingsCategory.AUDIO,
-            SettingsCategory.NAVIGATION, SettingsCategory.VEHICLE).forEach { category ->
+            SettingsCategory.VEHICLE).forEach { category ->
             val title = ReflectionHelpers.callInstanceMethod<String>(screen, "settingsCategoryTitle",
                 ReflectionHelpers.ClassParameter(SettingsCategory::class.java, category))
             val destination = descendants(screen.window.decorView).single {
@@ -755,15 +707,15 @@ class AdaptiveSettingsUiTest {
             root.layout(0, 0, width, height)
         }
         fun rail() = ReflectionHelpers.getField<ScrollView>(screen, "settingsRailScroll")
-        fun advanced(scroll: ScrollView) = descendants(scroll).single {
+        fun bottomCat(scroll: ScrollView) = descendants(scroll).single {
             it.contentDescription == screen.getString(R.string.settings_open_category,
-                screen.getString(R.string.settings_advanced))
+                screen.getString(R.string.diagnostics))
         }
         layout()
         val previousRail = rail()
         previousRail.scrollTo(0, previousRail.getChildAt(0).height)
         assertTrue("This window must require rail scrolling", previousRail.scrollY > 0)
-        val destination = advanced(previousRail)
+        val destination = bottomCat(previousRail)
         assertTrue(destination.requestFocus())
         assertTrue(previousRail.hasFocus())
 
@@ -771,7 +723,7 @@ class AdaptiveSettingsUiTest {
         layout()
 
         val currentRail = rail()
-        val selected = advanced(currentRail)
+        val selected = bottomCat(currentRail)
         assertFalse(previousRail === currentRail)
         assertTrue(selected.isSelected)
         assertTrue("D-pad focus must follow the selected category", selected.isFocused)
@@ -800,15 +752,11 @@ class AdaptiveSettingsUiTest {
         }
         val about = categoryCard(R.string.about)
         val diagnostics = categoryCard(R.string.diagnostics)
-        val advanced = categoryCard(R.string.settings_advanced)
         assertSame(about.parent, diagnostics.parent)
-        assertSame(diagnostics.parent, advanced.parent)
         val categories = about.parent as LinearLayout
         assertEquals(categories.indexOfChild(about) + 1, categories.indexOfChild(diagnostics))
-        assertEquals(categories.indexOfChild(diagnostics) + 1, categories.indexOfChild(advanced))
         val gap = Math.round(16 * screen.resources.displayMetrics.density)
         assertEquals(gap, (diagnostics.layoutParams as LinearLayout.LayoutParams).bottomMargin)
-        assertEquals(gap, (advanced.layoutParams as LinearLayout.LayoutParams).bottomMargin)
     }
     private fun installBydSettingsPackage() {
         shadowOf(context.packageManager).installPackage(PackageInfo().apply {
