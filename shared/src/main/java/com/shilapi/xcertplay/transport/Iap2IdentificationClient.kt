@@ -108,17 +108,21 @@ data class Iap2IdentificationConfig(
 
 /** The two iAP2 links used during one wireless CarPlay connection have different responsibilities. */
 internal enum class Iap2WirelessLinkRole {
-    /** Short-lived RFCOMM link used only to authenticate and hand the iPhone the Wi-Fi endpoint. */
+    /** RFCOMM link used to authenticate, hand the iPhone the Wi-Fi endpoint and (in this fork) keep iAP2 control. */
     BLUETOOTH_BOOTSTRAP,
 
-    /** Long-lived iAP2 DataStream inside the active Wi-Fi AirPlay session. */
+    /** Long-lived iAP2 DataStream inside the active Wi-Fi AirPlay session, when the phone opens it. */
     RUNTIME_TUNNEL,
 }
 
 /**
- * Builds identification for one wireless link. Long-lived accessory data must not be advertised on
- * Bluetooth: iOS can bind Location or Vehicle to that endpoint and reject the same data on Wi-Fi
- * after RFCOMM closes.
+ * Builds identification for one wireless link.
+ *
+ * This fork keeps the Bluetooth bootstrap iAP2 link open for the whole session (PR #20), because
+ * the iPhone does not open the type-130 Wi-Fi tunnel here. iOS binds accessory Location/Vehicle
+ * to the first endpoint that declares them and refuses the same data on a second link, so the
+ * long-lived data belongs to the link that actually exists for the whole session: the bootstrap.
+ * The Wi-Fi tunnel, when a phone does open it, must not declare the same data again.
  */
 internal fun Iap2IdentificationConfig.forWirelessLink(
     role: Iap2WirelessLinkRole,
@@ -126,12 +130,12 @@ internal fun Iap2IdentificationConfig.forWirelessLink(
 ): Iap2IdentificationConfig {
     val wirelessConfig = copy(wireless = wirelessIdentification)
     return when (role) {
-        Iap2WirelessLinkRole.BLUETOOTH_BOOTSTRAP -> wirelessConfig.copy(
+        Iap2WirelessLinkRole.BLUETOOTH_BOOTSTRAP -> wirelessConfig
+        Iap2WirelessLinkRole.RUNTIME_TUNNEL -> wirelessConfig.copy(
             locationInformationEnabled = false,
             vehicleStatusEnabled = false,
             vehicleSpeedEnabled = false,
         )
-        Iap2WirelessLinkRole.RUNTIME_TUNNEL -> wirelessConfig
     }
 }
 

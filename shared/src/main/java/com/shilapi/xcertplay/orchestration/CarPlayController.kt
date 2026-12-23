@@ -1651,6 +1651,8 @@ class CarPlayController(
                 identification = bootstrapIdentification,
                 endpoint = endpoint,
                 timeoutMillis = controlLoopTimeoutMillis(),
+                locationProvider = locationProvider,
+                vehicleStatusProvider = vehicleStatusProvider,
                 keepAliveAfterDeadline = { keepBluetoothControlAlive(generation) },
                 beforeStartSession = { startedHotspot?.validateReady() },
                 onStartSessionSent = { watchdog.startSessionSent(it.sentAtNanos) },
@@ -1764,9 +1766,9 @@ class CarPlayController(
                         identification = identification,
                         endpoint = endpoint,
                         timeoutMillis = Iap2WirelessControlClient.NO_TIMEOUT_MILLIS,
-                        // Location and vehicle data stay on the Bluetooth bootstrap, which declared
-                        // them first; iOS refuses a second endpoint for the same data, so this link
-                        // neither declares nor sends them.
+                        // Location and vehicle data belong to the Bluetooth bootstrap, which this
+                        // fork keeps for the whole session; iOS binds accessory data to one
+                        // endpoint, so this tunnel neither declares (forWirelessLink) nor sends them.
                         locationProvider = null,
                         vehicleStatusProvider = null,
                         onReady = {
@@ -1937,18 +1939,16 @@ class CarPlayController(
     }
 
     /*
-     * The CarPlay addendum gives the Bluetooth iAP2 link one job: hand the phone the Wi-Fi
-     * credentials. Once the session is up the phone asks the head unit to drop the active
-     * Bluetooth profiles, and the type-130 iAP2 tunnel - the only channel that may declare
-     * accessory location - is supposed to replace it.
+     * The CarPlay addendum gives the Bluetooth iAP2 link the Wi-Fi handoff; on a phone that opens
+     * the type-130 tunnel the tunnel is supposed to replace it for iAP2 control.
      *
      * Earlier builds released RFCOMM 3 s after disableBluetooth to invite that tunnel. Measured on
      * an iPhone 19 (AirPlay 675.4.1) it never came: tunnelReady stayed false for 42 s, the 45 s
      * watchdog declared failure and restarted the link, so every session played for three seconds,
-     * went black for ~50 s and reconnected. Holding RFCOMM open keeps NowPlaying, route guidance
-     * and call updates working for the whole session (same log: 0x5001 updates and 300+ audio
-     * packets, zero drops), and maybeCompleteWirelessHandoff still promotes the link if a phone
-     * ever does open the tunnel.
+     * went black for ~50 s and reconnected. Holding RFCOMM open keeps NowPlaying, route guidance,
+     * call updates and - because it is the only link that exists for the whole session - the
+     * declared Location/Vehicle data working (see forWirelessLink), and maybeCompleteWirelessHandoff
+     * still promotes the link if a phone ever does open the tunnel.
      */
     private fun handleWirelessHandoffTimeout(generation: Int) = synchronized(wirelessResourceLock) {
         if (closed || phase != Phase.WIRELESS || generation != wirelessGeneration.get() || wirelessFailureReported.get() ||
