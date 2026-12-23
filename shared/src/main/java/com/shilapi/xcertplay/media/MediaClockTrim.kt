@@ -37,6 +37,11 @@ internal class MediaClockTrim(
     // roundToInt / setPlaybackRate, whether or not this instance measures the target.
     private var integral = if (integral.isFinite()) integral.coerceIn(-MAX_TRIM, MAX_TRIM) else 0.0
 
+    init {
+        // Do not leave a bad persisted trim behind for the next stream either.
+        if (!learnedTrim.isFinite() || abs(learnedTrim) > MAX_TRIM) learnedTrim = this.integral
+    }
+
     private class Measuring(val halfStartNs: Long? = null, val earlierHalfMean: Double? = null) {
         var levelFrameNs = 0.0
     }

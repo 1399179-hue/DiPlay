@@ -276,10 +276,14 @@ class MediaClockTrimTest {
     }
 
     @Test fun anOutOfRangeIntegralCannotGiveTheMeasuringPhaseAnAbsurdRate() {
+        // This fork deliberately raised MAX_TRIM to 3 % for the Lynk 03 DAC, so follow the constant
+        // instead of upstream's 1.5 % numbers.
+        val upper = (48_000 * (1.0 + MediaClockTrim.MAX_TRIM)).toInt() + 1
+        val lower = (48_000 * (1.0 - MediaClockTrim.MAX_TRIM)).toInt() - 1
         val high = MediaClockTrim(48_000, 14_400, integral = 100.0, measuresTarget = true).rateDue(0)
-        assertTrue("rate=$high", (high ?: Int.MAX_VALUE) <= 48_720)
+        assertTrue("rate=$high", (high ?: Int.MAX_VALUE) <= upper)
         val low = MediaClockTrim(48_000, 14_400, integral = -2.0, measuresTarget = true).rateDue(0)
-        assertTrue("rate=$low", (low ?: Int.MIN_VALUE) >= 47_280)
+        assertTrue("rate=$low", (low ?: Int.MIN_VALUE) >= lower)
     }
 
     @Test fun aBackwardsClockCannotCorruptTheLevelIntoNaN() {
