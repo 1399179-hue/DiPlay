@@ -58,8 +58,8 @@ data class Iap2IdentificationConfig(
     val chargingConnectors: EvChargingConnectors = EvChargingConnectors.CCS2_TYPE2,
     /** Also offer wheel speed ($PASCD) in the location component; needs [locationInformationEnabled]. */
     val vehicleSpeedEnabled: Boolean = false,
-    /** Offer NMEA GPS position sentences ($GPGGA/$GPRMC); false sends only wheel speed if enabled. */
-    val locationPositionEnabled: Boolean = locationInformationEnabled,
+    /** Omit NMEA GPS position sentences ($GPGGA/$GPRMC) when only wheel speed ($PASCD) is supplied. */
+    val locationPositionOmitted: Boolean = false,
 ) {
     constructor(
         name: String,
@@ -135,9 +135,9 @@ internal fun Iap2IdentificationConfig.forWirelessLink(
         Iap2WirelessLinkRole.BLUETOOTH_BOOTSTRAP -> wirelessConfig
         Iap2WirelessLinkRole.RUNTIME_TUNNEL -> wirelessConfig.copy(
             locationInformationEnabled = false,
-            locationPositionEnabled = false,
             vehicleStatusEnabled = false,
             vehicleSpeedEnabled = false,
+            locationPositionOmitted = false,
         )
     }
 }
@@ -355,8 +355,9 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
             dropLocation: Boolean = false,
         ): Iap2Frame {
             val wireless = config.wireless
-            val locationEnabled = config.locationInformationEnabled && !dropLocation &&
-                (config.locationPositionEnabled || config.vehicleSpeedEnabled)
+            val positionEnabled = config.locationInformationEnabled && !dropLocation && !config.locationPositionOmitted
+            val speedEnabled = config.locationInformationEnabled && !dropLocation && config.vehicleSpeedEnabled
+            val locationEnabled = positionEnabled || speedEnabled
             var sentMessages = if (locationEnabled) {
                 MESSAGES_SENT_BY_ACCESSORY + LOCATION_INFORMATION
             } else {
@@ -438,11 +439,11 @@ class Iap2IdentificationClient(private val session: Iap2Session) {
                     group(22) {
                         u16(0, 0)
                         string(1, config.name)
-                        if (config.locationPositionEnabled) {
+                        if (positionEnabled) {
                             void(17)
                             void(18)
                         }
-                        if (config.vehicleSpeedEnabled) void(20)
+                        if (speedEnabled) void(20)
                     }
                 }
                 group(30) {

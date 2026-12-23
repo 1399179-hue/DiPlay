@@ -118,7 +118,7 @@ class Iap2LocationClientTest {
     @Test
     fun wheelSpeedOnlyIdentificationOmitsGgaAndRmcFields() {
         val config = wiredIdentification(locationInformationEnabled = true).copy(
-            locationPositionEnabled = false,
+            locationPositionOmitted = true,
             vehicleSpeedEnabled = true,
         )
 
@@ -136,7 +136,7 @@ class Iap2LocationClientTest {
     @Test
     fun locationIsOmittedWhenNeitherPositionNorSpeedIsEnabled() {
         val config = wiredIdentification(locationInformationEnabled = true).copy(
-            locationPositionEnabled = false,
+            locationPositionOmitted = true,
             vehicleSpeedEnabled = false,
         )
 

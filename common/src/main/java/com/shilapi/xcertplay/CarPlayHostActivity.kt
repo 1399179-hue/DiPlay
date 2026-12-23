@@ -200,12 +200,11 @@ class CarPlayHostActivity : ComponentActivity() {
             vehicleSpeedEnabled = locationReportingEnabled && (BridgeVehicleSpeedSource.enabled(this) ||
                 com.shilapi.xcertplay.hud.BydOutputSettings.wheelSpeedToIphoneActive(this) ||
                 EcarxWheelSpeed.present()),
-            locationPositionEnabled = locationReportingEnabled && (
-                AndroidCarPlayLocationProvider.hasGpsProvider(this) ||
-                    BridgeVehicleSpeedSource.enabled(this) ||
-                    com.shilapi.xcertplay.hud.BydOutputSettings.wheelSpeedToIphoneActive(this) ||
-                    !EcarxWheelSpeed.present()
-                ),
+            locationPositionOmitted = locationReportingEnabled &&
+                !AndroidCarPlayLocationProvider.hasGpsProvider(this) &&
+                !BridgeVehicleSpeedSource.enabled(this) &&
+                !com.shilapi.xcertplay.hud.BydOutputSettings.wheelSpeedToIphoneActive(this) &&
+                EcarxWheelSpeed.present(),
         ),
         label = "LYNK&CO",
         hostName = "diplay-" + DiPlayBootstrap.deviceId(airPlayIdentity).replace(":", "").lowercase(),
@@ -5169,7 +5168,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 "decoder=${if (airPlayConfig.hevc && hevcSoftwareDecoderEnabled) "software" else "hardware"} " +
                 "microphone=${airPlayConfig.microphone} " +
                 "location=${if (config.locationReportingEnabled) "enabled" else "disabled"}" +
-                "${if (config.identification.locationPositionEnabled) "+gps" else ""}" +
+                "${if (config.identification.locationInformationEnabled && !config.identification.locationPositionOmitted) "+gps" else ""}" +
                 "${if (config.identification.vehicleSpeedEnabled) "+wheel-speed" else ""} " +
                 "gpsProvider=$hasGpsProvider " +
                 "mfi=${mfiTargetLabel(config.mfiTarget)}",
