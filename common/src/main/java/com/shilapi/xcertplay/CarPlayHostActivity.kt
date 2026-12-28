@@ -4914,7 +4914,11 @@ class CarPlayHostActivity : ComponentActivity() {
                     // Use the head unit's GNSS receiver when present (e.g. CS11_A4); fall back to
                     // wheel-speed-only (NoPosition) only on ECARX units with no GPS provider.
                     VehicleSpeedLocationProvider(
-                        if (hasGpsProvider) AndroidCarPlayLocationProvider(this, precise = true)
+                        if (hasGpsProvider) AndroidCarPlayLocationProvider(
+                            this,
+                            precise = true,
+                            wheelSpeedMetersPerSecond = { EcarxWheelSpeed.latestSpeedMetersPerSecond() },
+                        )
                         else EcarxWheelSpeed.NoPosition,
                         EcarxWheelSpeed.attach(applicationContext),
                         log = ::appendLog,

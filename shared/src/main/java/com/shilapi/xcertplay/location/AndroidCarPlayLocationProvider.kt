@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.shilapi.xcertplay.transport.CarPlayLocationFix
 import com.shilapi.xcertplay.transport.Iap2LocationProvider
+import com.shilapi.xcertplay.transport.LocationMotionFallback
 import com.shilapi.xcertplay.transport.NmeaLocationEncoder
 import java.util.concurrent.ConcurrentHashMap
 
@@ -29,7 +30,10 @@ class AndroidCarPlayLocationProvider(
     context: Context,
     private val precise: Boolean = false,
     private val preferredLocationAgeMillis: Long = DEFAULT_PREFERRED_LOCATION_AGE_MILLIS,
+    private val wheelSpeedMetersPerSecond: () -> Double? = { null },
 ) : Iap2LocationProvider {
+    private val motionFallback = LocationMotionFallback()
+    @Volatile private var lastSpeedLogMillis = 0L
     private val appContext = context.applicationContext
     private val locationManager = appContext.getSystemService(LocationManager::class.java)
     private val stateLock = Any()
@@ -146,11 +150,25 @@ class AndroidCarPlayLocationProvider(
             gnssRegistered = false
         }
         satellites = null
+        motionFallback.reset()
     }
 
     override fun latestNmea(): String? {
         val fix = latestFix() ?: return null
         return try {
+            val reportedSpeed = fix.speed.takeIf { fix.hasSpeed() }?.toDouble()
+            val reportedBearing = fix.bearing.takeIf { fix.hasBearing() }?.toDouble()
+            val wheelSpeed = runCatching { wheelSpeedMetersPerSecond() }.getOrNull()
+            val fixElapsedMs = fix.elapsedRealtimeNanos / 1_000_000L
+            val motion = motionFallback.resolve(
+                latitudeDegrees = fix.latitude,
+                longitudeDegrees = fix.longitude,
+                elapsedMillis = fixElapsedMs,
+                reportedSpeedMetersPerSecond = reportedSpeed,
+                reportedBearingDegrees = reportedBearing,
+                externalWheelSpeedMetersPerSecond = wheelSpeed,
+            )
+            logSpeedDiagnostic(fix, reportedSpeed, wheelSpeed, motion.speedMetersPerSecond, reportedBearing, motion.bearingDegrees)
             NmeaLocationEncoder.encode(
                 CarPlayLocationFix(
                     latitudeDegrees = fix.latitude,
@@ -161,8 +179,8 @@ class AndroidCarPlayLocationProvider(
                         ?.let { fix.altitude - it },
                     fixQuality = if (precise) fixQuality(fix) else null,
                     satellitesUsed = if (precise) satellitesUsed(fix) else null,
-                    bearingDegrees = fix.bearing.takeIf { fix.hasBearing() }?.toDouble(),
-                    speedMetersPerSecond = fix.speed.takeIf { fix.hasSpeed() }?.toDouble(),
+                    bearingDegrees = motion.bearingDegrees,
+                    speedMetersPerSecond = motion.speedMetersPerSecond,
                     accuracyMeters = fix.accuracy.takeIf { fix.hasAccuracy() }?.toDouble(),
                     timestampMillis = fix.time,
                 ),
@@ -171,6 +189,26 @@ class AndroidCarPlayLocationProvider(
             Log.w(TAG, "Could not encode Android location as NMEA", error)
             null
         }
+    }
+
+    private fun logSpeedDiagnostic(
+        fix: Location,
+        reportedSpeed: Double?,
+        wheelSpeed: Double?,
+        usedSpeed: Double?,
+        reportedBearing: Double?,
+        usedBearing: Double?,
+    ) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastSpeedLogMillis < SPEED_LOG_INTERVAL_MILLIS) return
+        lastSpeedLogMillis = now
+        val kmh = usedSpeed?.let { String.format(java.util.Locale.US, "%.1f", it * 3.6) } ?: "none"
+        Log.i(
+            TAG,
+            "fix provider=${fix.provider} hasSpeed=${fix.hasSpeed()} rawSpeed=$reportedSpeed " +
+                "wheelSpeed=$wheelSpeed usedSpeed=$usedSpeed ($kmh km/h) " +
+                "hasBearing=${fix.hasBearing()} rawBearing=$reportedBearing usedBearing=$usedBearing",
+        )
     }
 
     private fun latestFix(): Location? {
@@ -231,6 +269,7 @@ class AndroidCarPlayLocationProvider(
         /** A GPS fix this recent wins over any other provider. */
         private const val GPS_FRESH_MILLIS = 2_000L
         private const val SATELLITE_STATUS_MAX_AGE_MILLIS = 3_000L
+        private const val SPEED_LOG_INTERVAL_MILLIS = 15_000L
 
         /** Whether this Android head unit exposes a hardware GNSS/GPS location provider. */
         fun hasGpsProvider(context: Context): Boolean = runCatching {

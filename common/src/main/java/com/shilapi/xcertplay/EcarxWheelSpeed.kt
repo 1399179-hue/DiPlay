@@ -28,6 +28,7 @@ internal object EcarxWheelSpeed : VehicleSpeedSource {
     private const val ICAR = "com.ecarx.xui.adaptapi.car.ICar"
     private const val SENSOR = "com.ecarx.xui.adaptapi.car.sensor.ISensor"
     private const val SENSOR_TYPE_CAR_SPEED = 1048832
+    private const val SENSOR_TYPE_CAR_SPEED_FROM_IPK = 1055232
     private const val SENSOR_TYPE_GEAR = 2097664
     private const val GEAR_PARK = 2097712
     private const val GEAR_REVERSE = 2097728
@@ -45,7 +46,10 @@ internal object EcarxWheelSpeed : VehicleSpeedSource {
     /** Guards the lookup of the sensor manager and the count of failed calls through it. */
     private val sensorLock = Any()
     @Volatile private var speedSupported = false
+    @Volatile private var ipkSpeedSupported = false
     @Volatile private var speedDeniedAt: Long? = null
+    @Volatile private var latestSpeedMps: Double? = null
+    @Volatile private var latestSpeedAtMs: Long = 0L
     private var speedStatusLogged: String? = null // poll thread
     private var lastAttemptAt = 0L // guarded by sensorLock
     private var lastSuccessAt = 0L // guarded by sensorLock: a lookup or a call that answered
@@ -104,6 +108,16 @@ internal object EcarxWheelSpeed : VehicleSpeedSource {
         return VehicleSpeedReading(current, samples.toList()).also { samples.clear() }
     }
 
+    /**
+     * Latest genuine ECARX speed in m/s even if gear was unavailable for `$PASCD`,
+     * so `$GPRMC` can still carry real wheel speed when GNSS omits `hasSpeed()`.
+     */
+    fun latestSpeedMetersPerSecond(maxAgeMillis: Long = 2_000L): Double? {
+        val value = latestSpeedMps ?: return null
+        val at = latestSpeedAtMs
+        return value.takeIf { at > 0L && SystemClock.elapsedRealtime() - at in 0L..maxAgeMillis }
+    }
+
     @Synchronized
     override fun status(): String {
         val lookup = if (sensor != null) "ok" else lastLookupError ?: "unready"
@@ -139,20 +153,54 @@ internal object EcarxWheelSpeed : VehicleSpeedSource {
         }
         // The gear read may have dropped this manager: the new one is asked, not this one.
         if (this.sensor !== sensor) return
-        if (!askSpeedSupported(sensor)) return
         val before = SystemClock.elapsedRealtime()
-        val raw = runCatching { call(sensor, "getSensorLatestValue", SENSOR_TYPE_CAR_SPEED) as Float }.getOrNull() ?: return
-        synchronized(this) { lastSpeedRaw = raw }
-        val speed = metersPerSecond(raw) ?: return
-        val sample = VehicleSpeedSample((before + SystemClock.elapsedRealtime()) / 2, speed)
+        val rawSpeed = readCarSpeedMetersPerSecond(sensor) ?: return
+        val speed = metersPerSecond(rawSpeed) ?: return
+        val nowMs = (before + SystemClock.elapsedRealtime()) / 2
+        latestSpeedMps = speed
+        latestSpeedAtMs = nowMs
+        val sample = VehicleSpeedSample(nowMs, speed)
         synchronized(this) {
+            lastSpeedRaw = rawSpeed
             if (samples.size == MAX_SAMPLES) samples.removeAt(0)
             samples += sample
         }
         if (!firstSampleLogged) {
             firstSampleLogged = true
-            Log.i(TAG, "first wheel speed raw $raw = ${"%.1f".format(speed * 3.6)} km/h")
+            Log.i(TAG, "first wheel speed raw $rawSpeed = ${"%.1f".format(speed * 3.6)} km/h")
         }
+    }
+
+    private fun readCarSpeedMetersPerSecond(manager: Any): Float? {
+        if (askSpeedSupported(manager)) {
+            val raw = runCatching {
+                (call(manager, "getSensorLatestValue", SENSOR_TYPE_CAR_SPEED) as? Number)?.toFloat()
+            }.getOrNull()
+            if (raw != null && raw.isFinite() && raw in 0f..MAX_METERS_PER_SECOND.toFloat()) {
+                return raw
+            }
+        }
+        if (askIpkSpeedSupported(manager)) {
+            val kmh = runCatching {
+                (call(manager, "getSensorLatestValue", SENSOR_TYPE_CAR_SPEED_FROM_IPK) as? Number)?.toFloat()
+            }.getOrNull()
+            if (kmh != null && kmh.isFinite() && kmh in 0f..320f) {
+                return kmh / 3.6f
+            }
+        }
+        return null
+    }
+
+    private fun askIpkSpeedSupported(manager: Any): Boolean {
+        if (ipkSpeedSupported) return true
+        val status = runCatching { call(manager, "isSensorSupported", SENSOR_TYPE_CAR_SPEED_FROM_IPK)?.toString() }
+            .getOrElse { return false }
+        val supported = statusSupported(status)
+        if (supported) {
+            ipkSpeedSupported = true
+            Log.i(TAG, "ECARX IPK speed sensor $status")
+        }
+        return supported
     }
 
     /**
@@ -239,7 +287,10 @@ internal object EcarxWheelSpeed : VehicleSpeedSource {
         speedStatusLogged = null // the new manager's answer is logged
         // The new manager is asked again, and nothing read through the old one is sent with its readings.
         speedSupported = false
+        ipkSpeedSupported = false
         speedDeniedAt = null
+        latestSpeedMps = null
+        latestSpeedAtMs = 0L
         synchronized(this) {
             gear = null
             samples.clear()
