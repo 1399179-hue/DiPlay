@@ -439,6 +439,8 @@ class CarPlayHostActivity : ComponentActivity() {
         if (SCREEN_TYPE_ALT !in activeScreenStreamTypes) CenterMapOverlay.hide()
     }
     private var activeDisplaySize: DisplaySize? = null
+    /** The full-screen window DiPlay last had in front, for a reconnect while covered (#1468). */
+    private var frontWindow: CarPlayFrontWindow? = null
     private var pendingDisplaySize: DisplaySize? = null
     private var sessionDisplay: CarPlaySessionDisplay? = null
     private var touchOutsideContent = false
@@ -5109,6 +5111,7 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         val previous = activeDisplaySize
         activeDisplaySize = size
+        noteFrontWindow(size)
         recordDetectedMaximum(size)
         updateResolutionMenu()
         if (previous == null) {
@@ -5180,6 +5183,7 @@ class CarPlayHostActivity : ComponentActivity() {
         // The same whole-screen area without a turn (a camera window, say) keeps the usual handling.
         if (!turned && target == areas.current && areas.kindOf(target) == CarPlayViewAreas.Kind.FULL_SCREEN) return false
         activeDisplaySize = size
+        noteFrontWindow(size)
         sessionDisplay = display.copy(rotation = displayRotation())
         val sent = if (target == areas.current) true else controller?.showViewArea(target) == true
         if (sent) areas.use(target)
@@ -5306,7 +5310,23 @@ class CarPlayHostActivity : ComponentActivity() {
         ) {
             return
         }
-        startCarPlay(size)
+        startCarPlay(startWindow(size))
+    }
+
+    private fun noteFrontWindow(size: DisplaySize) {
+        if (!hostAppearanceResumed || isMultiWindowActive()) return
+        frontWindow = CarPlayFrontWindow(size.width, size.height, displayRotation(), hideTopBar, hideBottomBar)
+    }
+
+    private fun startWindow(size: DisplaySize): DisplaySize {
+        if (hostAppearanceResumed || isMultiWindowActive()) return size
+        val front = frontWindow ?: return size
+        if (!front.replaces(size.width, size.height, displayRotation(), hideTopBar, hideBottomBar)) return size
+        val message = "DiPlay is not in front; starting at its full window ${front.width}x${front.height}, " +
+            "not the covered ${size.width}x${size.height}"
+        appendLog(message)
+        Log.i(TAG, message)
+        return DisplaySize(front.width, front.height)
     }
 
     private fun reconnectAfterLoss(
@@ -6008,6 +6028,19 @@ class CarPlayHostActivity : ComponentActivity() {
         val state: String,
         val ssid: String? = null,
     )
+}
+
+internal data class CarPlayFrontWindow(
+    val width: Int,
+    val height: Int,
+    val rotation: Int,
+    val hideTopBar: Boolean,
+    val hideBottomBar: Boolean,
+) {
+    fun replaces(width: Int, height: Int, rotation: Int, hideTopBar: Boolean, hideBottomBar: Boolean): Boolean =
+        width > 0 && height > 0 && rotation == this.rotation &&
+            hideTopBar == this.hideTopBar && hideBottomBar == this.hideBottomBar &&
+            width <= this.width && height <= this.height && (width < this.width || height < this.height)
 }
 
 internal data class CarPlaySessionDisplay(

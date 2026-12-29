@@ -156,6 +156,7 @@ class AndroidMediaSink(
     private data class ActiveMicrophone(val request: PendingMicrophone, val uplink: MicrophoneUplink)
     private val pendingMicrophones = ConcurrentHashMap<AudioStreamId, PendingMicrophone>()
     private val microphoneUplinks = ConcurrentHashMap<AudioStreamId, ActiveMicrophone>()
+    @Volatile private var microphoneClosed = false
     // carlito | Report input readiness separately from the selected playback channel.
     private var lastMicrophoneRouteDiagnostic: String? = null
     private val audioRouteWorker = Executors.newSingleThreadScheduledExecutor { Thread(it, "carplay-audio-route").apply { isDaemon = true } }
@@ -479,30 +480,8 @@ class AndroidMediaSink(
     override fun onMicrophoneStarted(id: AudioStreamId, config: MicrophoneConfig) {
         if (closed) return
         if (!vehicleAudioRouting) {
-            // Keep the upstream capture lifecycle for the ordinary Android route.
-            try {
-                // carlito | Preserve upstream cabin capture while DiPlay has suspended the car radio.
-                val speakerphoneCall = config.audioType == TELEPHONY_AUDIO_TYPE &&
-                    appContext != null && BydBluetoothSuspend.isSuspendedByUs(appContext)
-                if (config.audioType == TELEPHONY_AUDIO_TYPE && !speakerphoneCall) enterCommunicationMode(id)
-                val active = microphoneUplinks.computeIfAbsent(id) {
-                    val pending = PendingMicrophone(config)
-                    ActiveMicrophone(pending, MicrophoneUplink(config, onAudioDiagnostic,
-                        speakerphoneCall = speakerphoneCall,
-                        echoReference = if (config.audioType == TELEPHONY_AUDIO_TYPE) callEchoReferences[id] else null,
-                        counters = pending.counters,
-                        microphoneGainPercent = microphoneGainPercent))
-                }
-                if (!active.uplink.start()) {
-                    microphoneUplinks.remove(id, active)
-                    active.uplink.close()
-                    restoreAudioMode(id)
-                }
-            } catch (error: Exception) {
-                Log.e("xcertplay-usb", "microphone start failed stream=$id", error)
-                MicrophoneCaptureStats.reportStartFailure(config, error, onAudioDiagnostic)
-                onMicrophoneStopped(id)
-            }
+            // Queue off the caller/downlink thread so slow AudioRecord/mode calls cannot stall SETUP/TEARDOWN (#1471).
+            MicrophoneLifecycleWorker.execute { startMicrophoneDirect(id, config) }
             return
         }
         pendingMicrophones.compute(id) { _, previous ->
@@ -514,15 +493,48 @@ class AndroidMediaSink(
         queueSafeRouteRefresh()
     }
 
+    private fun startMicrophoneDirect(id: AudioStreamId, config: MicrophoneConfig) {
+        if (closed || microphoneClosed) return
+        try {
+            val speakerphoneCall = config.audioType == TELEPHONY_AUDIO_TYPE &&
+                appContext != null && BydBluetoothSuspend.isSuspendedByUs(appContext)
+            if (config.audioType == TELEPHONY_AUDIO_TYPE && !speakerphoneCall) enterCommunicationMode(id)
+            val active = microphoneUplinks.computeIfAbsent(id) {
+                val pending = PendingMicrophone(config)
+                ActiveMicrophone(pending, MicrophoneUplink(config, onAudioDiagnostic,
+                    speakerphoneCall = speakerphoneCall,
+                    echoReference = if (config.audioType == TELEPHONY_AUDIO_TYPE) callEchoReferences[id] else null,
+                    counters = pending.counters,
+                    microphoneGainPercent = microphoneGainPercent))
+            }
+            if (!active.uplink.start()) {
+                microphoneUplinks.remove(id, active)
+                active.uplink.close()
+                restoreAudioMode(id)
+            }
+        } catch (error: Exception) {
+            Log.e("xcertplay-usb", "microphone start failed stream=$id", error)
+            MicrophoneCaptureStats.reportStartFailure(config, error, onAudioDiagnostic)
+            stopMicrophoneDirect(id)
+        }
+    }
+
     override fun onMicrophoneStopped(id: AudioStreamId) {
         if (!vehicleAudioRouting) {
-            try { microphoneUplinks.remove(id)?.uplink?.close() }
-            finally { restoreAudioMode(id) }
+            MicrophoneLifecycleWorker.execute { stopMicrophoneDirect(id) }
             return
         }
         pendingMicrophones.remove(id)
         queueSafeRouteRefresh()
     }
+
+    private fun stopMicrophoneDirect(id: AudioStreamId) {
+        try { microphoneUplinks.remove(id)?.uplink?.close() }
+        finally { restoreAudioMode(id) }
+    }
+
+    internal fun awaitMicrophoneWork(timeoutMillis: Long = 5_000L): Boolean =
+        MicrophoneLifecycleWorker.runAndWait(timeoutMillis)
 
     private fun queueAudioRoute(action: () -> Unit) {
         if (!closed && vehicleAudioRouting) runCatching { audioRouteWorker.execute { if (!closed) runCatching(action).onFailure {
@@ -693,10 +705,14 @@ class AndroidMediaSink(
         val hadMedia = synchronized(mediaAudioTypes) { mediaAudioTypes.isNotEmpty().also { mediaAudioTypes.clear() } }
         if (hadMedia) onMediaAudioChanged(false)
         pendingMicrophones.clear()
-        synchronized(captureLock) {
-            try { microphoneUplinks.values.forEach { it.uplink.close() }; microphoneUplinks.clear() }
-            finally { communicationRoute.close(); restoreAudioMode(null) }
+        microphoneClosed = true
+        val drained = MicrophoneLifecycleWorker.runAndWait(2_000L) {
+            synchronized(captureLock) {
+                try { microphoneUplinks.values.forEach { it.uplink.close() }; microphoneUplinks.clear() }
+                finally { communicationRoute.close(); restoreAudioMode(null) }
+            }
         }
+        if (!drained) Log.w("xcertplay-usb", "sink closed; microphone stop still running after 2000ms")
         audioRouteWorker.shutdown()
     }
 

@@ -7,8 +7,10 @@ import java.math.BigInteger
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.InetAddress
+import java.net.SocketTimeoutException
 import java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * CarPlay's main buffered audio (WWDC23 "Enhanced buffering"). For apps that support it (Apple Music),
@@ -34,12 +36,10 @@ internal class BufferedAudioStream(
 
     private val id = AudioStreamId(format.payloadType, format.audioType)
     private val closed = AtomicBoolean(false)
-    private val started = AtomicBoolean(false)
     private var cleanupStarted = false // guarded by lock; permits reentrant close without recursion
     @Volatile internal var outputCleanupComplete = false
         private set
-    private val server = ServerSocket(0)
-    private val boundPort = server.localPort
+    private val pendingListener = AtomicReference<ServerSocket?>(ServerSocket(0))
     @Volatile private var client: Socket? = null
     private val lock = Object()
     private val queue = ArrayDeque<Frame>()
@@ -65,21 +65,27 @@ internal class BufferedAudioStream(
     private var fedSamples = 0L
     private var outputGeneration = 0L
 
-    val port: Int get() = boundPort
+    val port: Int = checkNotNull(pendingListener.get()).localPort
 
     fun start() {
-        if (closed.get() || !started.compareAndSet(false, true)) return
-        Thread({ receive() }, "airplay-buffered-rx").apply { isDaemon = true; start() }
+        val server = pendingListener.getAndSet(null) ?: return
+        if (closed.get()) {
+            runCatching { server.close() }
+            return
+        }
+        Thread({ receive(server) }, "airplay-buffered-rx").apply { isDaemon = true; start() }
         Thread({ feed() }, "airplay-buffered-feed").apply { isDaemon = true; start() }
     }
 
-    private fun receive() {
+    private fun receive(server: ServerSocket) {
         var accepted: Socket? = null
         try {
-            val socket = acceptPeer() ?: return
+            // Transfer listener ownership to the receive thread so close() never races accept().
+            val socket = server.use {
+                it.soTimeout = ACCEPT_POLL_MILLIS
+                acceptPeer(it)
+            } ?: return
             accepted = socket
-            // One stream has one TCP sender. Release the listening socket after ownership is set.
-            server.close()
             log("Buffered audio: connected")
             val input = DataInputStream(socket.getInputStream().buffered())
             var failures = 0
@@ -141,9 +147,13 @@ internal class BufferedAudioStream(
         }
     }
 
-    private fun acceptPeer(): Socket? {
+    private fun acceptPeer(server: ServerSocket): Socket? {
         while (!closed.get()) {
-            val socket = server.accept()
+            val socket = try {
+                server.accept()
+            } catch (_: SocketTimeoutException) {
+                continue
+            }
             val accepted = synchronized(lock) {
                 if (closed.get()) {
                     runCatching { socket.close() }
@@ -306,7 +316,8 @@ internal class BufferedAudioStream(
 
     override fun close() {
         closed.set(true)
-        runCatching { server.close() }
+        // Only closes the listener if start() has not handed it to receive().
+        runCatching { pendingListener.getAndSet(null)?.close() }
         synchronized(lock) {
             // A second external closer must wait for the first one's sink cleanup, rather
             // than return just because closed was set while a delivery callback was active.
@@ -340,6 +351,7 @@ internal class BufferedAudioStream(
         internal const val LEAD_MILLIS = 1_000L
         /** About when the first fed sample is heard: the media renderer's start level and the decoder. */
         internal const val START_LATENCY_MILLIS = 400L
+        private const val ACCEPT_POLL_MILLIS = 50
         private const val FEED_POLL_MILLIS = 20L
         private const val STATS_WINDOW_NS = 10_000_000_000L
         private const val SAMPLES_PER_FRAME = 1024L

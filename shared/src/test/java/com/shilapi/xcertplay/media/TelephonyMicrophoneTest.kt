@@ -100,6 +100,7 @@ class TelephonyMicrophoneTest {
         }
 
         sink.onMicrophoneStopped(telephony)
+        assertTrue(sink.awaitMicrophoneWork())
         assertEquals(AudioManager.MODE_RINGTONE, manager.mode)
         assertTrue(ShadowAudioEffect.getAudioEffects().isEmpty())
         assertEquals(AudioRecord.STATE_UNINITIALIZED, record.state)
@@ -115,6 +116,7 @@ class TelephonyMicrophoneTest {
         assertEquals(MediaRecorder.AudioSource.MIC, record.audioSource)
         assertTrue(ShadowAudioEffect.getAudioEffects().isEmpty())
         sink.onMicrophoneStopped(telephony)
+        assertTrue(sink.awaitMicrophoneWork())
         assertEquals(AudioManager.MODE_NORMAL, manager.mode)
     }
 
@@ -147,6 +149,7 @@ class TelephonyMicrophoneTest {
         assertEquals(MediaRecorder.AudioSource.VOICE_COMMUNICATION, record.audioSource)
         assertTrue(diagnostics.any { it.startsWith("Microphone: route state=ready") })
         sink.onMicrophoneStopped(telephony)
+        assertTrue(sink.awaitMicrophoneWork())
         assertEquals(AudioManager.MODE_RINGTONE, manager.mode)
         assertEquals(AudioRecord.STATE_UNINITIALIZED, record.state)
     }
@@ -193,6 +196,7 @@ class TelephonyMicrophoneTest {
         sink = testSink(context = context, unifiedMediaOutput = true, onAudioDiagnostic = diagnostics::add)
         manager.mode = AudioManager.MODE_RINGTONE
         sink.onMicrophoneStarted(telephony, config("telephony").copy(sampleRate = 1))
+        assertTrue(sink.awaitMicrophoneWork())
         assertEquals(AudioManager.MODE_RINGTONE, manager.mode)
         val acquired = diagnostics.count { it == "Audio: communication mode acquired" }
         assertEquals(diagnostics.joinToString("\n"), 1, acquired)
@@ -223,6 +227,7 @@ class TelephonyMicrophoneTest {
         sink.onMicrophoneStarted(speechRecognition, config("speechrecognition"))
         awaitCapture()
         sink.onMicrophoneStopped(speechRecognition)
+        assertTrue(sink.awaitMicrophoneWork())
         val microphone = diagnostics.filter { it.startsWith("Microphone:") }
         assertTrue(microphone.any { it.startsWith("Microphone: start type=speechrecognition source=VOICE_RECOGNITION codec=LPCM") })
         assertTrue(microphone.any { it.contains("Microphone: stats") && it.endsWith("ended=true") })
@@ -239,6 +244,7 @@ class TelephonyMicrophoneTest {
         assertEquals(MediaRecorder.AudioSource.VOICE_RECOGNITION, record.audioSource)
         assertEquals(AudioManager.MODE_NORMAL, manager.mode)
         sink.onMicrophoneStopped(speechRecognition)
+        assertTrue(sink.awaitMicrophoneWork())
         assertEquals(AudioRecord.STATE_UNINITIALIZED, record.state)
     }
 
@@ -253,6 +259,7 @@ class TelephonyMicrophoneTest {
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, manager.mode)
         assertEquals(2, ShadowAudioEffect.getAudioEffects().size)
         sink.onMicrophoneStopped(telephony)
+        assertTrue(sink.awaitMicrophoneWork())
         assertEquals(AudioManager.MODE_RINGTONE, manager.mode)
         assertTrue(ShadowAudioEffect.getAudioEffects().isEmpty())
     }
@@ -261,9 +268,11 @@ class TelephonyMicrophoneTest {
         sink.onMicrophoneStarted(telephony, config("telephony"))
         awaitCapture()
         sink.onMicrophoneStopped(speechRecognition)
+        assertTrue(sink.awaitMicrophoneWork())
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, manager.mode)
         assertEquals(microphoneLog(), 2, ShadowAudioEffect.getAudioEffects().size)
         sink.onMicrophoneStopped(telephony)
+        assertTrue(sink.awaitMicrophoneWork())
         assertEquals(AudioManager.MODE_NORMAL, manager.mode)
     }
 
@@ -282,12 +291,14 @@ class TelephonyMicrophoneTest {
         sink.onMicrophoneStarted(telephony, config("telephony"))
         assertEquals(microphoneLog(), 2, ShadowAudioEffect.getAudioEffects().size)
         sink.onMicrophoneStopped(telephony)
+        assertTrue(sink.awaitMicrophoneWork())
         assertEquals(AudioManager.MODE_RINGTONE, manager.mode)
     }
 
     @Test fun failedRecorderInitializationRestoresThePreviousMode() {
         manager.mode = AudioManager.MODE_RINGTONE
         sink.onMicrophoneStarted(telephony, config("telephony").copy(sampleRate = 1))
+        assertTrue(sink.awaitMicrophoneWork())
         assertEquals(AudioManager.MODE_RINGTONE, manager.mode)
         assertNull(recorder.get())
         assertTrue(ShadowAudioEffect.getAudioEffects().isEmpty())
@@ -343,6 +354,7 @@ class TelephonyMicrophoneTest {
         FailingRestoreAudioManager.failGetter = failGetter
         try {
             sink.onMicrophoneStopped(telephony)
+        assertTrue(sink.awaitMicrophoneWork())
             assertEquals(AudioRecord.STATE_UNINITIALIZED, record.state)
             assertTrue(ShadowAudioEffect.getAudioEffects().isEmpty())
             val failure = diagnostics.single { it.startsWith("Audio: mode restore failed") }
@@ -350,6 +362,7 @@ class TelephonyMicrophoneTest {
             assertTrue(failure, failure.contains("requested=${AudioManager.MODE_RINGTONE} now=$expectedMode"))
             assertTrue(failure, failure.contains("error=SecurityException"))
             sink.onMicrophoneStopped(telephony)
+        assertTrue(sink.awaitMicrophoneWork())
             assertEquals(1, diagnostics.count { it.startsWith("Audio: mode restore failed") })
         } finally { FailingRestoreAudioManager.resetFailures() }
     }
@@ -399,6 +412,7 @@ class TelephonyMicrophoneTest {
         assertEquals(AudioRecord.RECORDSTATE_RECORDING, awaitCapture().recordingState)
         assertTrue(microphoneLog(), microphoneLog().contains("microphone echo canceller enabled=false"))
         sink.onMicrophoneStopped(telephony)
+        assertTrue(sink.awaitMicrophoneWork())
     }
 
     @Test fun defaultCallCaptureKeepsPlatformEffectsWithoutStartingExperimentalProcessing() {
@@ -497,6 +511,7 @@ class TelephonyMicrophoneTest {
         sink.onAudioStopped(second)
         assertEquals(setOf(telephony), references.keys)
         sink.onMicrophoneStopped(telephony)
+        assertTrue(sink.awaitMicrophoneWork())
         sink.onAudioStopped(telephony)
         assertTrue(references.isEmpty())
         registerCallDownlink()
