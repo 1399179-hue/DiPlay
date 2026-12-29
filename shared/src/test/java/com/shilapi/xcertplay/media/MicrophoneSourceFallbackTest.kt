@@ -89,6 +89,7 @@ class MicrophoneSourceFallbackTest {
         assertTrue(diagnostics.any { it.contains("failure type=speechrecognition source=VOICE_RECOGNITION") && it.contains("stage=RECORDER_CREATION") })
         assertTrue(diagnostics.any { it.startsWith("Microphone: start type=speechrecognition source=VOICE_COMMUNICATION") })
         sink.onMicrophoneStopped(id)
+        assertTrue(sink.awaitMicrophoneWork())
         assertEquals(AudioRecord.STATE_UNINITIALIZED, recorder.state)
         assertTrue(diagnostics.any { it.contains("stats type=speechrecognition source=VOICE_COMMUNICATION") && it.endsWith("ended=true") })
     }
@@ -108,6 +109,7 @@ class MicrophoneSourceFallbackTest {
     @Test fun bothUnsupportedSourcesFailOnceAndALaterStreamCanStart() {
         RecorderBuilder.rejectSources = setOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.VOICE_COMMUNICATION)
         sink.onMicrophoneStarted(id, config("speechrecognition"))
+        assertTrue(sink.awaitMicrophoneWork())
         assertEquals(listOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.VOICE_COMMUNICATION), RecorderBuilder.attempts)
         assertNull(captured.get())
         assertEquals(2, diagnostics.count { it.contains("stage=RECORDER_CREATION") })
@@ -122,6 +124,7 @@ class MicrophoneSourceFallbackTest {
     @Test fun telephonyCreationFailureDoesNotRetryOrLeaveTheCallModeActive() {
         RecorderBuilder.rejectSources = setOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
         sink.onMicrophoneStarted(AudioStreamId(101, "telephony"), config("telephony"))
+        assertTrue(sink.awaitMicrophoneWork())
         assertEquals(listOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION), RecorderBuilder.attempts)
         assertNull(captured.get())
         assertEquals(AudioManager.MODE_RINGTONE, context.getSystemService(AudioManager::class.java).mode)
@@ -204,6 +207,7 @@ class MicrophoneSourceFallbackTest {
         RecorderBuilder.stoppedSources = setOf(MediaRecorder.AudioSource.VOICE_RECOGNITION,
             MediaRecorder.AudioSource.VOICE_COMMUNICATION)
         sink.onMicrophoneStarted(id, config("speechrecognition"))
+        assertTrue(sink.awaitMicrophoneWork())
         assertNull(captured.get())
         assertEquals(2, diagnostics.count { it.contains("stage=RECORDING") })
         assertTrue(RecorderBuilder.built.all { (it as FailedStartRecorder).released })

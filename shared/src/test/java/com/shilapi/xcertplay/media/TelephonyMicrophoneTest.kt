@@ -399,6 +399,7 @@ class TelephonyMicrophoneTest {
     @Config(shadows = [RejectingAudioManager::class])
     fun modeFailureDoesNotEscapeTheDownlinkCallback() {
         sink.onMicrophoneStarted(telephony, config("telephony"))
+        assertTrue(sink.awaitMicrophoneWork())
         assertNull(recorder.get())
         assertEquals(AudioManager.MODE_NORMAL, manager.mode)
         assertTrue(ShadowLog.getLogsForTag("xcertplay-usb").any { it.msg.contains("microphone start failed") })
