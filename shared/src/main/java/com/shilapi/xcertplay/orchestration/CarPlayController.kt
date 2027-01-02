@@ -1665,69 +1665,96 @@ class CarPlayController(
                     "vehicleStatus=${bootstrapIdentification.vehicleStatusEnabled}",
             )
             startedHotspot?.validateReady()
-            try {
-                val result = Iap2WirelessControlClient(
-                    session = channel,
-                    mfi = Iap2MfiAuthenticationClient(mfi),
-                ).run(
-                    identification = bootstrapIdentification,
-                    endpoint = endpoint,
-                    timeoutMillis = controlLoopTimeoutMillis(),
-                    locationProvider = locationProvider,
-                    vehicleStatusProvider = vehicleStatusProvider,
-                    keepAliveAfterDeadline = { keepBluetoothControlAlive(generation) && !wirelessTunnelReady.get() },
-                    beforeStartSession = { startedHotspot?.validateReady() },
-                    onStartSessionSent = { watchdog.startSessionSent(it.sentAtNanos) },
-                    onIncoming = ::onRouteFrame,
-                    onProgress = { message ->
-                        diagnostics.controlProgress(message)
-                        debugLog(message)
-                    },
-                )
-                if (isStaleWirelessRun(generation)) {
-                    return
-                }
-                when (result.terminal) {
-                    Iap2WirelessControlTerminal.CHANNEL_CLOSED -> {
-                        debugLog(
-                            "wireless RFCOMM EOF: iap2State=${result.stage} " +
-                                "wirelessCarPlayAvailable=${result.wirelessCarPlayAvailableSeen} " +
-                                "transportIdentifier=${result.transportNotificationSeen} " +
-                                "carPlayStartSessions=${result.carPlayStartSessionsSent} " +
-                                "postTransportConfigs=${result.postTransportWiFiConfigurationsSent} " +
-                                "handoffRequested=${wirelessHandoffRequested.get()} " +
-                                "tunnelReady=${wirelessTunnelReady.get()} " +
-                                "wirelessActive=${wirelessActiveReported.get()}",
-                        )
-                        if (!wirelessActiveReported.get()) {
-                            val handoffInProgress = isWirelessHandoffInProgress(
-                                handoffRequested = wirelessHandoffRequested.get(),
-                                tunnelActive = wirelessTunnelChannel != null,
-                                sessionActive = activeSession != null,
-                            )
-                            if (!handoffInProgress) {
-                                throw IOException(
-                                    "Wireless CarPlay control channel closed before tunnel iAP2 ready",
-                                )
-                            }
-                            debugLog(
-                                "wireless Bluetooth bootstrap closed during handoff; " +
-                                    "keeping the Wi-Fi AirPlay tunnel alive",
-                            )
-                        }
-                    }
-                    Iap2WirelessControlTerminal.TIMED_OUT ->
-                        if (!wirelessActiveReported.get()) {
-                            onStatus(CarPlayStatus.ControlEnded)
-                        }
-                }
-                if (
-                    shouldReconnectWirelessRfcomm(
-                        tunnelReady = wirelessTunnelReady.get(),
-                        keepAlive = keepBluetoothControlAlive(generation),
-                        error = null,
+            val result = Iap2WirelessControlClient(
+                session = channel,
+                mfi = Iap2MfiAuthenticationClient(mfi),
+            ).run(
+                identification = bootstrapIdentification,
+                endpoint = endpoint,
+                timeoutMillis = controlLoopTimeoutMillis(),
+                locationProvider = locationProvider,
+                vehicleStatusProvider = vehicleStatusProvider,
+                keepAliveAfterDeadline = { keepBluetoothControlAlive(generation) && !wirelessTunnelReady.get() },
+                beforeStartSession = { startedHotspot?.validateReady() },
+                onStartSessionSent = { watchdog.startSessionSent(it.sentAtNanos) },
+                onIncoming = ::onRouteFrame,
+                onProgress = { message ->
+                    diagnostics.controlProgress(message)
+                    debugLog(message)
+                },
+            )
+            if (isStaleWirelessRun(generation)) {
+                return
+            }
+            when (result.terminal) {
+                Iap2WirelessControlTerminal.CHANNEL_CLOSED -> {
+                    debugLog(
+                        "wireless RFCOMM EOF: iap2State=${result.stage} " +
+                            "wirelessCarPlayAvailable=${result.wirelessCarPlayAvailableSeen} " +
+                            "transportIdentifier=${result.transportNotificationSeen} " +
+                            "carPlayStartSessions=${result.carPlayStartSessionsSent} " +
+                            "postTransportConfigs=${result.postTransportWiFiConfigurationsSent} " +
+                            "handoffRequested=${wirelessHandoffRequested.get()} " +
+                            "tunnelReady=${wirelessTunnelReady.get()} " +
+                            "wirelessActive=${wirelessActiveReported.get()}",
                     )
-                ) {
+                    if (!wirelessActiveReported.get()) {
+                        val handoffInProgress = isWirelessHandoffInProgress(
+                            handoffRequested = wirelessHandoffRequested.get(),
+                            tunnelActive = wirelessTunnelChannel != null,
+                            sessionActive = activeSession != null,
+                        )
+                        if (!handoffInProgress) {
+                            throw IOException(
+                                "Wireless CarPlay control channel closed before tunnel iAP2 ready",
+                            )
+                        }
+                        debugLog(
+                            "wireless Bluetooth bootstrap closed during handoff; " +
+                                "keeping the Wi-Fi AirPlay tunnel alive",
+                        )
+                    }
+                }
+                Iap2WirelessControlTerminal.TIMED_OUT ->
+                    if (!wirelessActiveReported.get()) {
+                        onStatus(CarPlayStatus.ControlEnded)
+                    }
+            }
+            if (
+                shouldReconnectWirelessRfcomm(
+                    tunnelReady = wirelessTunnelReady.get(),
+                    keepAlive = keepBluetoothControlAlive(generation),
+                    error = null,
+                )
+            ) {
+                reconnectWirelessRfcommAfterDrop(
+                    generation = generation,
+                    adapter = adapter,
+                    initialDevice = device,
+                    bootstrapIdentification = bootstrapIdentification,
+                    endpoint = endpoint,
+                    mfi = mfi,
+                    reason = "rfcomm-${result.terminal.name.lowercase(Locale.US)}",
+                )
+            }
+        } catch (error: Throwable) {
+            if (isStaleWirelessRun(generation)) {
+                return
+            }
+            if (error is Error) throw error
+            val rfcommEofAfterSession = isRfcommEofAfterAirPlaySession(
+                error,
+                sessionActive = activeSession != null,
+                frameRendered = wirelessConnectionProof.hasRenderedFrame(generation),
+            )
+            if (wirelessActiveReported.get() || rfcommEofAfterSession) {
+                if (wirelessTunnelReady.get()) {
+                    debugLog("wireless RFCOMM control ended after tunnel handoff: ${error.message}")
+                } else {
+                    debugLog(
+                        "wireless RFCOMM ended while Wi-Fi tunnel is absent (${error.message}); " +
+                            "keeping AirPlay alive",
+                    )
                     reconnectWirelessRfcommAfterDrop(
                         generation = generation,
                         adapter = adapter,
@@ -1735,47 +1762,19 @@ class CarPlayController(
                         bootstrapIdentification = bootstrapIdentification,
                         endpoint = endpoint,
                         mfi = mfi,
-                        reason = "rfcomm-${result.terminal.name.lowercase(Locale.US)}",
+                        reason = error.message ?: error.javaClass.simpleName,
                     )
                 }
-            } catch (error: Throwable) {
-                if (isStaleWirelessRun(generation)) {
-                    return
-                }
-                if (error is Error) throw error
-                val rfcommEofAfterSession = isRfcommEofAfterAirPlaySession(
-                    error,
-                    sessionActive = activeSession != null,
-                    frameRendered = wirelessConnectionProof.hasRenderedFrame(generation),
-                )
-                if (wirelessActiveReported.get() || rfcommEofAfterSession) {
-                    if (wirelessTunnelReady.get()) {
-                        debugLog("wireless RFCOMM control ended after tunnel handoff: ${error.message}")
-                    } else {
-                        debugLog(
-                            "wireless RFCOMM ended while Wi-Fi tunnel is absent (${error.message}); " +
-                                "keeping AirPlay alive",
-                        )
-                        reconnectWirelessRfcommAfterDrop(
-                            generation = generation,
-                            adapter = adapter,
-                            initialDevice = device,
-                            bootstrapIdentification = bootstrapIdentification,
-                            endpoint = endpoint,
-                            mfi = mfi,
-                            reason = error.message ?: error.javaClass.simpleName,
-                        )
-                    }
-                } else {
-                    debugLog("wireless bring-up failed", error)
-                    // A link that "connected" at once and failed without a byte may never have been
-                    // real: say so instead of retrying into the same failure.
-                    val unreal = instantBluetoothLink?.takeIf { it.generation == generation }
-                        ?.let { unrealBluetoothFailure(it, "failure") }
-                    fail(unreal ?: error, generation)
-                    closeWirelessStack(generation = generation)
-                }
+            } else {
+                debugLog("wireless bring-up failed", error)
+                // A link that "connected" at once and failed without a byte may never have been
+                // real: say so instead of retrying into the same failure.
+                val unreal = instantBluetoothLink?.takeIf { it.generation == generation }
+                    ?.let { unrealBluetoothFailure(it, "failure") }
+                fail(unreal ?: error, generation)
+                closeWirelessStack(generation = generation)
             }
+        }
     }
 
     /**
