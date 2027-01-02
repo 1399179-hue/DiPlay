@@ -32,6 +32,39 @@ class Iap2WirelessControlClientTest {
         assertEquals(1, events)
     }
 
+    @Test fun startSessionIsSuppressedWhenActiveAirPlaySessionAlreadyRunning() {
+        val frame = Iap2Frame(0x4300, byteArrayOf())
+        val sent = mutableListOf<Iap2Frame>()
+        val progress = mutableListOf<String>()
+
+        assertFalse(
+            dispatchCarPlayAvailability(
+                frame = frame,
+                endpoint = endpoint(),
+                allowStartSession = { false },
+                beforeStartSession = { error("should not validate hotspot when 0x4301 is suppressed") },
+                send = { sent += it },
+                onStartSessionSent = { error("should not emit event when 0x4301 is suppressed") },
+                onProgress = { progress += it },
+            ),
+        )
+        assertTrue(sent.isEmpty())
+        assertTrue(progress.any { it.contains("ignored") })
+
+        assertTrue(
+            dispatchCarPlayAvailability(
+                frame = frame,
+                endpoint = endpoint(),
+                allowStartSession = { true },
+                beforeStartSession = {},
+                send = { sent += it },
+                onStartSessionSent = {},
+                onProgress = { progress += it },
+            ),
+        )
+        assertEquals(listOf(0x4301), sent.map { it.messageId })
+    }
+
     @Test fun availabilityFlagsDoNotExportTransportIdentifiers() {
         val wireless = Iap2ParameterList.of(
             Iap2Parameter(0, byteArrayOf(1)),

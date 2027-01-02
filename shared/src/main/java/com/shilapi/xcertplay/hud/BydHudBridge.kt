@@ -83,7 +83,15 @@ internal object BydHudBridge {
     }
 
     fun initialize(appContext: Context) = synchronized(lock) {
-        if (context == null) context = appContext.applicationContext
+        if (gatewayAbsent) return
+        if (context == null) {
+            context = appContext.applicationContext
+            if (!isSomeIpGatewayInstalled(appContext)) {
+                gatewayAbsent = true
+                Log.i(TAG, "SOME/IP gateway absent; HUD disabled for this session")
+                return
+            }
+        }
         bindLocked()
         if (!senderStarted) {
             senderStarted = true
@@ -92,6 +100,14 @@ internal object BydHudBridge {
             }
             sender?.scheduleWithFixedDelay(::tick, BydHudProtocol.REPEAT_MILLIS, BydHudProtocol.REPEAT_MILLIS, TimeUnit.MILLISECONDS)
         }
+    }
+
+    private fun isSomeIpGatewayInstalled(appContext: Context): Boolean {
+        if (appContext.packageName.endsWith(".hudtest")) return true
+        return runCatching {
+            appContext.packageManager.getPackageInfo(SOMEIP_PACKAGE, 0)
+            true
+        }.getOrDefault(false)
     }
 
     fun onFrame(frame: Iap2Frame) = synchronized(lock) {

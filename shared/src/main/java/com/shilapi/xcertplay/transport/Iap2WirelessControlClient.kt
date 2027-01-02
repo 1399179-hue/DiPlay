@@ -30,6 +30,7 @@ class Iap2WirelessControlClient(
         beforeStartSession: () -> Unit = {},
         onStartSessionSent: (Iap2StartSessionSent) -> Unit = {},
         onIncoming: (Iap2Frame) -> Unit = {},
+        allowStartSession: () -> Boolean = { true },
         // Evaluated only in the authenticated control loop when its original deadline expires.
         // The caller must prove that the current CarPlay session is usable before keeping it alive.
         keepAliveAfterDeadline: () -> Boolean = { false },
@@ -169,13 +170,19 @@ class Iap2WirelessControlClient(
                     }
 
                     CARPLAY_AVAILABILITY -> {
-                        onProgress("iap2 rx=0x4300 carplay-availability")
-                        onProgress(carPlayAvailabilityDiagnostic(incoming))
-                        beforeStartSession()
-                        sendStartSession(endpoint, ::sendControl, onStartSessionSent)
-                        stage = later(stage, Iap2WirelessControlStage.CARPLAY_START_SENT)
-                        carPlayStartSessionsSent++
-                        onProgress("iap2 tx=0x4301 carplay-start-session")
+                        if (dispatchCarPlayAvailability(
+                                frame = incoming,
+                                endpoint = endpoint,
+                                allowStartSession = allowStartSession,
+                                beforeStartSession = beforeStartSession,
+                                send = ::sendControl,
+                                onStartSessionSent = onStartSessionSent,
+                                onProgress = onProgress,
+                            )
+                        ) {
+                            stage = later(stage, Iap2WirelessControlStage.CARPLAY_START_SENT)
+                            carPlayStartSessionsSent++
+                        }
                     }
 
                     WIRELESS_CARPLAY_UPDATE -> {
@@ -381,6 +388,27 @@ internal fun sendStartSession(
 ) {
     send(Iap2WirelessControlClient.carPlayStartSession(endpoint))
     onSent(Iap2StartSessionSent(System.nanoTime()))
+}
+
+internal fun dispatchCarPlayAvailability(
+    frame: Iap2Frame,
+    endpoint: Iap2WirelessCarPlayEndpoint,
+    allowStartSession: () -> Boolean,
+    beforeStartSession: () -> Unit,
+    send: (Iap2Frame) -> Unit,
+    onStartSessionSent: (Iap2StartSessionSent) -> Unit,
+    onProgress: (String) -> Unit,
+): Boolean {
+    onProgress("iap2 rx=0x4300 carplay-availability")
+    onProgress(Iap2WirelessControlClient.carPlayAvailabilityDiagnostic(frame))
+    if (!allowStartSession()) {
+        onProgress("iap2 0x4300 ignored: active AirPlay session already running")
+        return false
+    }
+    beforeStartSession()
+    sendStartSession(endpoint, send, onStartSessionSent)
+    onProgress("iap2 tx=0x4301 carplay-start-session")
+    return true
 }
 
 /** A bounded bring-up deadline that a proven live session can extend for ongoing control updates. */

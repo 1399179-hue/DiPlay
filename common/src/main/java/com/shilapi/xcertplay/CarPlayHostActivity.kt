@@ -197,11 +197,11 @@ class CarPlayHostActivity : ComponentActivity() {
             locationInformationEnabled = locationReportingEnabled,
             vehicleStatusEnabled = false,
             vehicleSpeedEnabled = locationReportingEnabled && (BridgeVehicleSpeedSource.enabled(this) ||
-                EcarxWheelSpeed.present()),
+                EcarxWheelSpeed.accessible(this)),
             locationPositionOmitted = locationReportingEnabled &&
                 !AndroidCarPlayLocationProvider.hasGpsProvider(this) &&
                 !BridgeVehicleSpeedSource.enabled(this) &&
-                EcarxWheelSpeed.present(),
+                EcarxWheelSpeed.accessible(this),
         ),
         label = "LYNK&CO",
         hostName = "diplay-" + DiPlayBootstrap.deviceId(airPlayIdentity).replace(":", "").lowercase(),

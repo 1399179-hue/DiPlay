@@ -47,6 +47,7 @@ internal object EcarxWheelSpeed : VehicleSpeedSource {
     private val sensorLock = Any()
     @Volatile private var speedSupported = false
     @Volatile private var ipkSpeedSupported = false
+    @Volatile private var permissionDenied = false
     @Volatile private var speedDeniedAt: Long? = null
     @Volatile private var latestSpeedMps: Double? = null
     @Volatile private var latestSpeedAtMs: Long = 0L
@@ -79,10 +80,28 @@ internal object EcarxWheelSpeed : VehicleSpeedSource {
     /** Whether the ECARX car SDK is on this head unit. */
     fun present(): Boolean = runCatching { Class.forName(CAR); Class.forName(SENSOR) }.isSuccess
 
+    /**
+     * Whether ECARX sensor access is both present and permitted for this APK signature.
+     * Head units such as DesaySV CS11_A4 expose ECARX classes in the boot classpath yet reject
+     * `Car.create()` with `SecurityException`; probing once keeps CarPlay from advertising
+     * `$PASCD` (component 20) that can never arrive.
+     */
+    fun accessible(appContext: Context): Boolean {
+        attach(appContext)
+        if (permissionDenied) return false
+        if (sensor != null) return true
+        if (!present()) return false
+        return sensor() != null && !permissionDenied
+    }
+
     fun attach(appContext: Context) = apply { context = appContext.applicationContext }
 
     @Synchronized
     override fun start() {
+        if (permissionDenied) {
+            Log.i(TAG, "wheel speed skipped: ECARX sensor permission denied")
+            return
+        }
         if (executor != null) return
         samples.clear()
         gear = null
@@ -141,7 +160,10 @@ internal object EcarxWheelSpeed : VehicleSpeedSource {
         raw.toDouble().takeIf { it.isFinite() && it in 0.0..MAX_METERS_PER_SECOND }
 
     private fun poll() {
-        val sensor = sensor() ?: return
+        val sensor = sensor() ?: run {
+            if (permissionDenied) stop()
+            return
+        }
         if (reads++ % GEAR_EVERY_READS == 0) {
             val event = runCatching { call(sensor, "getSensorEvent", SENSOR_TYPE_GEAR) as Int }.getOrNull()
             val next = event?.let(::gear)
@@ -210,6 +232,7 @@ internal object EcarxWheelSpeed : VehicleSpeedSource {
     private fun sensor(): Any? = synchronized(sensorLock) { findSensor() }
 
     private fun findSensor(): Any? {
+        if (permissionDenied) return null
         sensor?.let { return it }
         val app = context ?: return null
         val now = SystemClock.elapsedRealtime()
@@ -224,9 +247,14 @@ internal object EcarxWheelSpeed : VehicleSpeedSource {
             lastSuccessAt = now
             failures = 0
             synchronized(this) { lastLookupError = null }
-        }.onFailure {
-            synchronized(this) { lastLookupError = (it.cause ?: it).javaClass.simpleName }
-            if (!failureLogged) Log.w(TAG, "ECARX sensors unavailable, retrying", it)
+        }.onFailure { error ->
+            synchronized(this) { lastLookupError = (error.cause ?: error).javaClass.simpleName }
+            if (isEcarxPermissionFailure(error)) {
+                permissionDenied = true
+                Log.w(TAG, "ECARX sensors denied by platform signature; disabling wheel speed")
+            } else if (!failureLogged) {
+                Log.w(TAG, "ECARX sensors unavailable, retrying", error)
+            }
             failureLogged = true
         }.getOrNull()
     }
@@ -277,6 +305,21 @@ internal object EcarxWheelSpeed : VehicleSpeedSource {
      */
     private fun failed(used: Any, method: String, failure: Exception) = synchronized(sensorLock) {
         if (sensor !== used) return@synchronized
+        if (isEcarxPermissionFailure(failure)) {
+            permissionDenied = true
+            sensor = null
+            speedSupported = false
+            ipkSpeedSupported = false
+            latestSpeedMps = null
+            latestSpeedAtMs = 0L
+            Log.w(TAG, "ECARX sensor call $method denied by platform signature; disabling wheel speed")
+            synchronized(this) {
+                lastLookupError = "SecurityException"
+                gear = null
+                samples.clear()
+            }
+            return@synchronized
+        }
         failures++
         if (!ecarxReconnectDue(failures, SystemClock.elapsedRealtime() - lastSuccessAt)) return@synchronized
         Log.w(TAG, "ECARX sensor calls keep failing ($method: ${failure.cause ?: failure}); looking the sensor manager up again")
@@ -318,3 +361,14 @@ internal fun ecarxStillDenied(deniedAt: Long?, now: Long): Boolean =
  */
 internal fun ecarxReconnectDue(failures: Int, sinceAnswerMillis: Long): Boolean =
     failures >= ECARX_FAILURES_BEFORE_RECONNECT && sinceAnswerMillis >= ECARX_RECONNECT_MIN_MILLIS
+
+/** True when [error] or its causal chain indicates a permanent platform signature/permission rejection. */
+internal fun isEcarxPermissionFailure(error: Throwable): Boolean {
+    var current: Throwable? = error
+    var depth = 0
+    while (current != null && depth++ < 8) {
+        if (current is SecurityException) return true
+        current = current.cause
+    }
+    return false
+}

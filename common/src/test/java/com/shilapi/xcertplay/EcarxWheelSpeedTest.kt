@@ -42,4 +42,11 @@ class EcarxWheelSpeedTest {
         // keeps throwing does not make DiPlay rebind.
         assertFalse(ecarxReconnectDue(10, 29_999L))
     }
+
+    @Test fun permissionFailureChainRecognizesWrappedSecurityException() {
+        val wrapped = java.lang.reflect.InvocationTargetException(SecurityException("Permission denied"))
+        assertTrue(isEcarxPermissionFailure(wrapped))
+        assertTrue(isEcarxPermissionFailure(SecurityException("denied")))
+        assertFalse(isEcarxPermissionFailure(IllegalStateException("transient error")))
+    }
 }

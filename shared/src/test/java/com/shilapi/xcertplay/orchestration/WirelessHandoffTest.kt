@@ -89,4 +89,19 @@ class WirelessHandoffTest {
             ),
         )
     }
+
+    @Test
+    fun reconnectsRfcommOnlyWhenTunnelIsAbsentAndSessionNeedsControl() {
+        assertTrue(shouldReconnectWirelessRfcomm(tunnelReady = false, keepAlive = true, error = null))
+        assertTrue(
+            shouldReconnectWirelessRfcomm(
+                tunnelReady = false,
+                keepAlive = true,
+                error = IOException("Bluetooth RFCOMM read failed: read_failed"),
+            ),
+        )
+        assertFalse(shouldReconnectWirelessRfcomm(tunnelReady = true, keepAlive = true, error = null))
+        assertFalse(shouldReconnectWirelessRfcomm(tunnelReady = false, keepAlive = false, error = null))
+        assertFalse(shouldReconnectWirelessRfcomm(tunnelReady = false, keepAlive = true, error = OutOfMemoryError("oom")))
+    }
 }
