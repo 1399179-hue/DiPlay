@@ -1371,6 +1371,7 @@ class CarPlayController(
     }
 
     private fun runWireless(generation: Int) {
+        var reconnectBootstrap: ((String) -> Unit)? = null
         try {
             debugLog("wireless bring-up generation=$generation starting")
             closeWirelessStack(generation = generation)
@@ -1657,6 +1658,17 @@ class CarPlayController(
                     "port=${endpoint.airPlayPort} channel=${endpoint.channel} security=${endpoint.security}",
             )
             media.setIapTunnelHandler(::startWirelessTunnelControl)
+            reconnectBootstrap = { reason ->
+                reconnectWirelessRfcommAfterDrop(
+                    generation = generation,
+                    adapter = adapter,
+                    initialDevice = device,
+                    bootstrapIdentification = bootstrapIdentification,
+                    endpoint = endpoint,
+                    mfi = mfi,
+                    reason = reason,
+                )
+            }
 
             onStatus(CarPlayStatus.RunningWireless)
             debugLog(
@@ -1755,14 +1767,8 @@ class CarPlayController(
                         "wireless RFCOMM ended while Wi-Fi tunnel is absent (${error.message}); " +
                             "keeping AirPlay alive",
                     )
-                    reconnectWirelessRfcommAfterDrop(
-                        generation = generation,
-                        adapter = adapter,
-                        initialDevice = device,
-                        bootstrapIdentification = bootstrapIdentification,
-                        endpoint = endpoint,
-                        mfi = mfi,
-                        reason = error.message ?: error.javaClass.simpleName,
+                    reconnectBootstrap?.invoke(
+                        error.message ?: error.javaClass.simpleName,
                     )
                 }
             } else {
@@ -2083,7 +2089,6 @@ class CarPlayController(
             wirelessTunnelReady.set(true)
         }
         signalWirelessRetryWaiters()
-        synchronized(wirelessRetryLock) { wirelessRetryLock.notifyAll() }
         wirelessConnectionProof.authenticated(generation)
         // The Bluetooth RFCOMM link is no longer the iAP2 channel, so the audio handoff can now
         // safely disconnect A2DP without taking the control link down with it.
